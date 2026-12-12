@@ -30,14 +30,20 @@ Before editing, read [START-HERE-NEXT-GPT.md](START-HERE-NEXT-GPT.md), then the 
 - The sixth USB mode `music-only` hides the USB output window so the Windows desktop wallpaper remains visible while Music Service continues. Its action button is the short label `应用模式`; other output modes retain `启动副屏`.
 - Static/GIF wallpaper modes must not create a second audio engine.
 
-## WASAPI Exclusive invariants (2.2.4)
+## WASAPI Exclusive invariants (maintained through 2.2.18)
 
 - Probe both mono and stereo PCM, and query both classic `WAVEFORMATEX` and `WAVEFORMATEXTENSIBLE` forms.
 - Prefer a compatible stereo candidate. Select mono only when no compatible stereo combination is reported.
 - The negotiated channel count must flow consistently through endpoint format, speaker mask, block alignment, bytes-per-frame, native ring-buffer sizing, PCM packing and UI status.
 - Renderer input remains stereo Float32. A mono endpoint receives the average of L/R at the native edge. Channel downmix is not bit-perfect.
 - Probe failure must preserve useful diagnostics: candidate counts, classic/extensible matches, Windows shared mix format and HRESULT. Do not declare a device categorically unsupported from a narrow probe.
-- Current path remains Chromium/WebAudio decode -> Float32 PCM -> native WASAPI Exclusive; never claim bit-perfect. The selected AudioContext sink must be bound and verified before `createMediaElementSource(audio)` attaches the shared audio element. If a non-default sink cannot be bound, do not connect the source graph or silently use Windows default output. Gapless/Crossfade dual-deck and native decoder-to-device output are not included in 2.2.4.
+- Current path remains Chromium/WebAudio decode -> Float32 PCM -> native WASAPI Exclusive; never claim bit-perfect.
+- The selected AudioContext sink must be bound and verified before `createMediaElementSource(audio)` attaches the shared audio element. If a non-default sink cannot be bound, do not connect the source graph or silently use Windows default output.
+- When native Exclusive playback starts, move that existing AudioContext to Chromium's hardware-free `{ type: 'none' }` sink before opening the native endpoint. Read the sink value back and confirm the handoff; if `setSinkId` is unavailable or the handoff cannot be verified, abort Exclusive startup and restore the shared-output path. Keep the AudioContext alive/resumed so its AudioWorklet processing clock continues without owning the exclusive endpoint.
+- The async native Open success path must update React state (`exclusiveSessionId`), not only a Ref, so playback-state synchronization and the PCM watchdog actually restart after Open completes.
+- For the event-driven Exclusive render client, prefill a complete silent render buffer before each Start; after Stop, Reset before the next run; request/write a complete `bufferFrames` for each event; do not size event writes from `GetCurrentPadding`. Prefer the device default period, retain minimum period only as fallback, and surface `ReleaseBuffer` failures.
+- Renderer input remains Float32 PCM and mono downmix is not bit-perfect. The 2.2.18 batch size is 512 frames; don't claim bit-perfect or alter the transfer contract without tests.
+- Gapless/Crossfade dual-deck and native decoder-to-device output are not included.
 - Do not claim a codec is supported merely because its extension is accepted. Actual decode/seek/metadata/error handling requires real-file testing.
 - Hosted CI proves the hosted Windows build/tests only. Physical P4 speaker output and route persistence after WASAPI on/off, endpoint isolation/hot-plug, actual codec fixtures, all six display modes, mixed DPI, sleep/wake and long-run stability remain target-PC acceptance items.
 
@@ -48,8 +54,8 @@ Before editing, read [START-HERE-NEXT-GPT.md](START-HERE-NEXT-GPT.md), then the 
 - WeatherCN uses the standard API X-Gw-API-Key header, caches each Location Key for 24 hours, and must remain within the standard-key quota (500 calls/day, 5 QPS). Do not switch its key into query strings.
 - Caiyun V2.6 uses the App Key in the path and signs each request with App Secret / HMAC-SHA256. Use the China AQI value (chn) when present; never mislabel it as US EPA.
 - AQI labels must follow WeatherSnapshot.aqiStandard: China-MEP and US-EPA are not interchangeable.
-- Vertical HUD uses a fixed 340×1200 logical-pixel design size where the display work area permits and is not manually resizable. Clamp its startup/orientation-change bounds to the work area; do not restore remembered vertical widths/heights. Preserve moving, docking and auto-hide. On work areas below the design height, hide the complete optional three-day forecast first and prevent cards from flex-shrinking.
-- Below 1180px vertical HUD height, hide the complete optional three-day forecast; below 920px, tighten spacing while preserving natural card height. HUD scrolling stays inside the rail when the work area is too short.
+- Vertical HUD defaults to 340×900 logical pixels only when no valid saved size exists; restore and auto-save width/height per display, and persist the right-click `widgetResizeEnabled` resize lock. Keep vertical dimensions separate from horizontal sizing and clamp restored bounds to the display work area. Native minimum size is 280×420 logical pixels.
+- Keep the three-day forecast available at short heights. Do not hide it using the old 1180px / 920px cutoff rules; the vertical HUD scrolls internally when content exceeds the current work area.
 
 ## 2.2.5 audio acceptance carried forward
-- P4 Mono UAC Direct v62 currently has no audible output when WASAPI Exclusive is enabled on the target PC; turning Exclusive off immediately restores ordinary playback. The user accepts ordinary mode for now. Do not perform risky native backend changes without a new request or concrete diagnostics.
+- Historical target-PC observation before 2.2.18: P4 Mono UAC Direct v62 opened WASAPI Exclusive but produced no audible output; disabling Exclusive restored shared playback. Version 2.2.18 implements the AudioContext silent-sink handoff, React session activation and native event-buffer fixes. Do not continue describing the old failure as the current verified result; actual P4 audible output after 2.2.18 remains unconfirmed until the user reports a target-PC test. Preserve the automatic shared-output fallback and collect diagnostics before any further native redesign.
