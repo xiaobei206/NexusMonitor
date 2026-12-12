@@ -831,7 +831,3 @@ body{font-size:var(--text-body);line-height:1.5}
 .widget-shell{--surface-soft:rgba(255,255,255,.06)}
 .widget-shell.paper{--surface-soft:#25364a0a}
 
-/* Native transparent Electron windows cannot reliably resize from OS borders on Windows; provide an explicit in-window grip. */
-.widget-resize-grip{position:absolute;right:2px;bottom:2px;z-index:50;width:20px;height:20px;display:grid;place-items:center;border-radius:5px;color:var(--accent);background:rgba(12,18,28,.72);border:1px solid #ffffff30;cursor:nwse-resize;touch-action:none;user-select:none;line-height:1;font-size:16px}
-.widget-resize-grip:hover{background:rgba(45,65,88,.92);border-color:var(--accent)}
-.widget-resize-grip:active{background:rgba(45,65,88,1)}
