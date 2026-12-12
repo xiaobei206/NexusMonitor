@@ -39,6 +39,7 @@ test('vertical HUD uses native resize with content scrolling and always keeps it
   assert.match(main, /resizable: !vertical \|\| currentSettings\.widgetResizeEnabled !== false/);
   assert.match(main, /widgetWindow\.setResizable\(currentSettings\.orientation !== 'vertical' \|\| currentSettings\.widgetResizeEnabled !== false\)/);
   assert.match(main, /win\.setMinimumSize\(Math\.max\(280, minimumWidth\), minimumHeight\)/);
+  assert.match(main, /widgetResizePolicyVersion !== 1/);
   assert.doesNotMatch(main, /ipcMain\.handle\('widget:resize-to'/);
   assert.doesNotMatch(app, /widget-resize-grip/);
   assert.match(main, /widgetVerticalDisplaySizes/);
