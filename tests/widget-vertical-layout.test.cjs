@@ -98,7 +98,8 @@ test('vertical HUD native minimum height tracks natural visible content and hori
   assert.match(preload, /setWidgetContentMinimumHeight: \(height: number\) => ipcRenderer\.invoke\('widget:set-content-min-height', height\)/);
   assert.match(types, /setWidgetContentMinimumHeight\(height: number\): Promise<number \| false>/);
   assert.match(main, /event\.sender !== widgetWindow\.webContents/);
-  assert.match(main, /win\.setMinimumSize\(minimumWidth, minimumHeight\)/);
-  assert.match(main, /bounds\.height < minimumHeight/);
-  assert.match(main, /resolveVerticalWidgetMinimumHeight\(measuredHeight, display\.workArea\.height, 420\)/);
+  assert.match(main, /const minimumHeight = 420/);
+  assert.match(main, /win\.setMinimumSize\(Math\.max\(280, minimumWidth\), minimumHeight\)/);
+  assert.doesNotMatch(main, /bounds\.height < minimumHeight/);
+  assert.doesNotMatch(main, /resolveVerticalWidgetMinimumHeight\(measuredHeight, display\.workArea\.height, 420\)/);
 });
