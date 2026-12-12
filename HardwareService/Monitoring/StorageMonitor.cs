@@ -85,8 +85,10 @@ public sealed class StorageMonitor
             foreach (var disk in _diskCache)
             {
                 var matching = storageSensors.FirstOrDefault(h =>
-                    h.Name.Contains(disk.Model, StringComparison.OrdinalIgnoreCase) ||
-                    disk.Model.Contains(h.Name, StringComparison.OrdinalIgnoreCase));
+                    !string.IsNullOrWhiteSpace(h.Name) &&
+                    !string.IsNullOrWhiteSpace(disk.Model) &&
+                    (h.Name.Contains(disk.Model, StringComparison.OrdinalIgnoreCase) ||
+                     disk.Model.Contains(h.Name, StringComparison.OrdinalIgnoreCase)));
                 ISensor[] sensors = matching?.Sensors ?? Array.Empty<ISensor>();
                 double? Pick(SensorType type, string? token = null)
                 {
@@ -316,9 +318,12 @@ public sealed class StorageMonitor
                 }
             }
 
-            var stableIdByIndex = _diskCache
-                .Where(disk => !string.IsNullOrWhiteSpace(disk.LegacyIndex))
-                .ToDictionary(disk => disk.LegacyIndex, disk => disk.Id, StringComparer.OrdinalIgnoreCase);
+            var stableIdByIndex = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var disk in _diskCache)
+            {
+                if (!string.IsNullOrWhiteSpace(disk.LegacyIndex))
+                    stableIdByIndex.TryAdd(disk.LegacyIndex, disk.Id);
+            }
 
             var disksByVolume = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             using (var associationSearcher = new ManagementObjectSearcher(

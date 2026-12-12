@@ -32,16 +32,19 @@ public sealed class NetworkMonitor
             using var results = searcher.Get();
             foreach (ManagementObject adapter in results)
             {
-                var id = adapter["GUID"]?.ToString();
-                if (string.IsNullOrWhiteSpace(id)) continue;
-                // WMI providers may expose the CIM boolean as bool, ushort, or int.
-                // Treat conversion failures as unknown rather than false: a false
-                // WMI value must not hide every usable NIC from the UI.
-                var rawPhysical = adapter["PhysicalAdapter"];
-                bool physical;
-                try { physical = rawPhysical != null && Convert.ToBoolean(rawPhysical, System.Globalization.CultureInfo.InvariantCulture); }
-                catch { continue; }
-                map[NormalizeId(id)] = physical;
+                using (adapter)
+                {
+                    var id = adapter["GUID"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    // WMI providers may expose the CIM boolean as bool, ushort, or int.
+                    // Treat conversion failures as unknown rather than false: a false
+                    // WMI value must not hide every usable NIC from the UI.
+                    var rawPhysical = adapter["PhysicalAdapter"];
+                    bool physical;
+                    try { physical = rawPhysical != null && Convert.ToBoolean(rawPhysical, System.Globalization.CultureInfo.InvariantCulture); }
+                    catch { continue; }
+                    map[NormalizeId(id)] = physical;
+                }
             }
         }
         catch

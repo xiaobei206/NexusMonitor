@@ -13,6 +13,8 @@ public sealed class HardwareMonitor : IDisposable
     private readonly Computer _computer;
     private readonly ILogger<HardwareMonitor> _logger;
     private readonly object _gate = new();
+    private readonly bool _elevated;
+    private bool _disposed;
     private bool _opened;
     private DateTime _pawnIoCheckAt = DateTime.MinValue;
     private bool? _pawnIoInstalled;
@@ -25,6 +27,8 @@ public sealed class HardwareMonitor : IDisposable
     public HardwareMonitor(ILogger<HardwareMonitor> logger)
     {
         _logger = logger;
+        using (var identity = WindowsIdentity.GetCurrent())
+            _elevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         _computer = new Computer
         {
             IsCpuEnabled = true,
@@ -54,6 +58,7 @@ public sealed class HardwareMonitor : IDisposable
     {
         lock (_gate)
         {
+            if (_disposed) throw new ObjectDisposedException(nameof(HardwareMonitor));
             if (_opened)
             {
                 foreach (var hardware in _computer.Hardware) UpdateRecursive(hardware);
@@ -184,11 +189,9 @@ public sealed class HardwareMonitor : IDisposable
             var memory = ReadMemory(memoryTemperature);
             var networks = network.Read();
             var (disks, volumes) = storage.Read(_computer.Hardware);
-            var identity = WindowsIdentity.GetCurrent();
-            var elevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
             RefreshPawnIoStatus(DateTime.UtcNow);
             return new SystemSnapshot(DateTime.Now, Environment.TickCount64 / 1000, cpu, gpus, memory, networks, disks, volumes, fans, sensors,
-                new ServiceInfo(_opened ? "online" : "degraded", "2.2.15", elevated, _pawnIoInstalled, _pawnIoRunning, gtProbeStatus), storage.GetStatus());
+                new ServiceInfo(_opened ? "online" : "degraded", "2.2.16", _elevated, _pawnIoInstalled, _pawnIoRunning, gtProbeStatus), storage.GetStatus());
         }
     }
 
@@ -323,11 +326,18 @@ public sealed class HardwareMonitor : IDisposable
             using var searcher = new ManagementObjectSearcher(
                 "SELECT Name, ProcessorFrequency, PercentProcessorPerformance, PercentProcessorTime FROM Win32_PerfFormattedData_Counters_ProcessorInformation");
             using var collection = searcher.Get();
-            var samples = collection.Cast<ManagementObject>().Select(item => new ProcessorPerformanceSample(
-                Convert.ToString(item["Name"]) ?? string.Empty,
-                TryDouble(item["ProcessorFrequency"]),
-                TryDouble(item["PercentProcessorPerformance"]),
-                TryDouble(item["PercentProcessorTime"]))).ToArray();
+            var samples = new List<ProcessorPerformanceSample>();
+            foreach (ManagementObject item in collection)
+            {
+                using (item)
+                {
+                    samples.Add(new ProcessorPerformanceSample(
+                        Convert.ToString(item["Name"]) ?? string.Empty,
+                        TryDouble(item["ProcessorFrequency"]),
+                        TryDouble(item["PercentProcessorPerformance"]),
+                        TryDouble(item["PercentProcessorTime"])));
+                }
+            }
             _cpuClockEstimateCache = WindowsCpuClockEstimator.EstimateAverageMHz(samples);
         }
         catch (Exception exception)
@@ -388,5 +398,16 @@ public sealed class HardwareMonitor : IDisposable
         public uint Length; public uint MemoryLoad; public ulong TotalPhys; public ulong AvailPhys; public ulong TotalPageFile; public ulong AvailPageFile; public ulong TotalVirtual; public ulong AvailVirtual; public ulong AvailExtendedVirtual;
     }
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
-    public void Dispose() { try { _alderLakeGtTemperatureProbe?.Dispose(); } catch { } try { if (_opened) _computer.Close(); } catch { } }
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _alderLakeGtTemperatureProbe?.Dispose(); } catch { }
+            _alderLakeGtTemperatureProbe = null;
+            try { if (_opened) _computer.Close(); } catch { }
+            _opened = false;
+        }
+    }
 }
