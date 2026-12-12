@@ -3,7 +3,8 @@
 ## 当前状态
 - 正式版本：2.2.18
 - GitHub Release：https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.18
-- Windows CI Run #293：https://github.com/xiaobei206/NexusMonitor/actions/runs/48929915229
+- 安装包主构建：Windows CI Run #293：https://github.com/xiaobei206/NexusMonitor/actions/runs/48929915229
+- 发布后主分支回归与 Release 文案同步：Run #300 success：https://github.com/xiaobei206/NexusMonitor/actions/runs/48930589130（v2.2.18 已存在，因此该次运行跳过安装包重建和重复发布）
 - 合并提交：`218a4a6c03b5db57d1b795839bd207dc18336ce7`
 - PR #4：https://github.com/xiaobei206/NexusMonitor/pull/4
 
