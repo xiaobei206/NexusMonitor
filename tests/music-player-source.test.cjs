@@ -322,7 +322,9 @@ test('native WASAPI backend is built on Windows, packaged outside ASAR, and only
   assert.match(cpp, /IAudioRenderClient/);
   assert.match(cpp, /class ByteRing/);
   assert.match(cpp, /std::atomic<uint64_t> readPosition_/);
-  assert.match(cpp, /GetCurrentPadding/);
+  assert.match(cpp, /HRESULT PrefillExclusiveBuffer/);
+  assert.match(cpp, /const UINT32 framesToWrite = bufferFrames/);
+  assert.doesNotMatch(cpp, /audioClient->GetCurrentPadding/);
   assert.match(cpp, /napi_get_buffer_info/);
   assert.match(buildScript, /node-gyp@13\.1\.0/);
 });
