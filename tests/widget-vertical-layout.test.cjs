@@ -35,15 +35,21 @@ test('vertical HUD right-click menu controls persistent resizing and size lockin
   assert.match(main, /checked: currentSettings\.widgetResizeEnabled !== false/);
   assert.match(main, /saveSettings\(\{ widgetResizeEnabled: item\.checked \}\)/);
   assert.match(main, /widgetWindow\.setResizable\(item\.checked\)/);
+  assert.match(main, /ipcMain\.handle\('widget:resize-to'/);
+  assert.match(main, /scheduleWidgetDimensionPersistence\(win\)/);
+  assert.match(preload, /resizeWidgetTo:.*widget:resize-to/);
+  assert.match(app, /className="widget-resize-grip"/);
+  assert.match(css, /\.widget-resize-grip\{position:absolute/);
   assert.match(main, /persistWidgetDimensionsNow\(thisWidget\)/);
   assert.match(css, /\.widget-shell\.vertical \.widget-bar\{width:100%;min-width:0;flex:1 1 auto\}/);
 });
 
-test('vertical HUD sections keep natural height and hide the complete optional daily forecast on shorter screens', () => {
+test('vertical HUD keeps the three-day forecast visible at common desktop heights', () => {
   assert.match(css, /\.widget-shell\.vertical \.widget-bar > \.widget-vertical-row,[\s\S]*?flex: 0 0 auto;/);
-  assert.match(css, /@media\(max-height:1180px\)\s*\{\s*\.widget-shell\.vertical \.widget-vertical-daily-block\{display:none\}/);
+  assert.doesNotMatch(css, /@media\(max-height:(?:1180|920|700)px\)[\s\S]{0,160}widget-vertical-daily-block\{display:none\}/);
   assert.match(css, /\.widget-shell\.vertical \.widget-bar > \.nm-widget-player/);
   assert.match(app, /widget-vertical-forecast-block widget-vertical-daily-block/);
+  assert.match(app, /未来 3 天/);
 });
 
 test('vertical HUD restores disk capacity and separate download/upload bars', () => {
