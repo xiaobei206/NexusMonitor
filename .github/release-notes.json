@@ -198,5 +198,17 @@
     "validation": "Windows CI Run #45739133551 passed on Windows Server 2025 / Node 24 / .NET 10: all 14 version-consistency checks, 277/277 Main/Node regression tests, Renderer TypeScript/Vite, native WASAPI, PawnIO MCHBAR verification, .NET HardwareService, Hardware/Storage tests, NSIS installer packaging, SHA-256 generation, GitHub Release publication, release-description synchronization and workflow-artifact upload. Installer size: 160,069,900 bytes; SHA-256: 7649d3046d7849ce3b9803a55a57ea792c7525dacb0e04b29204f1a0283a2dfd.",
     "caveat": "Automated tests cannot prove the resized widget's visual comfort on every DPI or monitor configuration. On the target PC, verify native resize handles, content scrolling at shorter heights, saved-size restoration, the checked/unchecked right-click state, orientation switching and display-work-area clamping.",
     "previousTag": "v2.2.12"
+  },
+  "v2.2.17": {
+    "summary": "Restores fully adjustable native vertical HUD sizing and keeps the three-day weather forecast visible on short displays.",
+    "highlights": [
+      "Returns vertical HUD resizing to the native Windows window edges and corners; the right-click “允许调整窗口大小” option remains the manual lock/unlock switch.",
+      "Clears the legacy resize lock once on first launch of 2.2.17, then persists any manual lock selected by the user.",
+      "Stops deriving the native minimum height from measured content. The window keeps a stable 280×420 logical-pixel minimum while the vertical HUD scrolls internally instead of forcing the user's chosen size to grow.",
+      "Removes short-screen CSS rules that hid the complete three-day forecast, so future daily weather remains available on both normal and short work areas."
+    ],
+    "validation": "PR Windows CI Run #284 passed: synchronized version contract; main-process and Node regression tests; Renderer TypeScript and Vite production build; native WASAPI addon; verified PawnIO MCHBAR resource; .NET HardwareService Release build; and Hardware/Storage tests. Main-branch CI Run #285 also passed all code/build/test stages, generated the Windows NSIS installer (160,073,377 bytes; SHA-256 7d4895f2a227b7a1c65da09b46684c2b41237e791cb3546e0f4b19a1a0bf9393), and published GitHub Release v2.2.17. A follow-up run will validate the repaired release-description synchronization after this note is added.",
+    "caveat": "Hosted CI cannot exercise native resizing on the user's physical Windows desktop. After installing, verify resizing from all four edges/corners, use the right-click “允许调整窗口大小” checkbox to lock the chosen size, and confirm the “未来 3 天” forecast remains visible (scroll inside the vertical HUD on a short work area). The installer is unsigned because no code-signing certificate is configured.",
+    "previousTag": "v2.2.16"
   }
 }
