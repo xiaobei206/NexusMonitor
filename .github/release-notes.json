@@ -219,7 +219,7 @@
       "Implements the exclusive event-driven ping-pong contract: prefill the first complete render buffer before Start, Reset after Stop before resume, and request/write a full buffer on each event instead of calculating partial writes from GetCurrentPadding.",
       "Prefers the endpoint default period over its minimum period, reduces Renderer PCM batch size from 1024 to 512 frames, and handles ReleaseBuffer failures as runtime errors."
     ],
-    "validation": "Pending final Windows CI results. The required release gates are main-process/Node regression tests, Renderer TypeScript and Vite production build, native WASAPI compilation, PawnIO MCHBAR resource verification, .NET HardwareService Release build, Hardware/Storage tests, NSIS installer and SHA-256 generation. CI does not establish audible output from the user's physical P4 endpoint.",
+    "validation": "Windows CI PR Run #291 passed end to end on commit 9f88895b344b1849f6043c294efd9c61e4ee82cf: all 14 synchronized version checks; Main/Node regression suite; Renderer TypeScript and Vite production build; native WASAPI addon build; verified PawnIO MCHBAR resource; .NET HardwareService Release build; and Hardware/Storage tests. The main-branch release workflow will build the versioned NSIS installer and SHA-256 sidecar after merge. Hosted CI does not establish audible output from the physical P4 endpoint.",
     "caveat": "Hosted CI cannot verify sound from a physical USB endpoint. On the target Windows PC, test P4 Mono UAC Direct v62 in WASAPI Exclusive and confirm audible playback, acceptedBytes, framesRendered, underruns, and automatic recovery to ordinary shared output. The installer is unsigned because no code-signing certificate is configured.",
     "previousTag": "v2.2.17"
   }
