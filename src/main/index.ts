@@ -1735,7 +1735,9 @@ function snapWidgetToEdge() {
 function hideWidgetToEdge() {
   if (!widgetWindow || widgetWindow.isDestroyed() || !widgetWindow.isVisible() || currentSettings.widgetAutoHide !== true || !widgetDockEdge) return false;
   if (widgetEdgeHidden) return true;
-  if (widgetResizeSaveTimer) { clearTimeout(widgetResizeSaveTimer); widgetResizeSaveTimer = null; }
+  // Persist the visible dimensions before the 10px edge sensor causes resize events.
+  if (currentSettings.orientation === 'vertical') persistWidgetDimensionsNow(widgetWindow);
+  else if (widgetResizeSaveTimer) { clearTimeout(widgetResizeSaveTimer); widgetResizeSaveTimer = null; }
   const bounds = widgetWindow.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
   widgetRestoreBounds = bounds;

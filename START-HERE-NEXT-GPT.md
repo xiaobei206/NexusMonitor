@@ -1,6 +1,6 @@
 # NexusMonitor — 新接手 GPT 请先看这里
 
-**当前行为版本：2.2.13；唯一工作基线：GitHub main。** 垂直 HUD 改为用户可拉伸、自动记忆尺寸，并可通过右键菜单锁定；优先恢复按显示器保存的尺寸。Windows CI / Release 状态以当前构建报告和 GitHub Actions 实际结果为准。
+**已发布基线：2.2.15（GitHub main）；审计修复分支：`fix/audit-2.2.16`（尚未发布，CI 待验证）。** 当前行为以所检出的源码、版本号、测试和 Actions 实际结果为准；下方 2.2.13 链接仅保留为历史交接材料。Windows CI / Release 状态以 GitHub Actions 实际结果为准。
 
 - 当前交接：NexusMonitor-2.2.13-HANDOFF-CN.md
 - 当前构建报告：NexusMonitor-2.2.13-BUILD-REPORT.md

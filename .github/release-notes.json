@@ -1,4 +1,16 @@
 {
+  "v2.2.16": {
+    "summary": "Remediates audit findings across hardware monitoring, weather providers, Turing serial handling, WASAPI buffering, HUD persistence, music playback, metadata parsing and calendar schedules.",
+    "highlights": [
+      "Closes per-sample WMI and identity-handle leaks and serial-port retry leaks; guards hardware shutdown and serial input validation.",
+      "Fixes weather-provider response parsing, humidity normalization and sibling-request JsonDocument cleanup while retaining the last valid weather snapshot on failed tests.",
+      "Serializes WASAPI ring-buffer access, corrects aligned duration rounding and stopped-write handling; fixes HUD edge-hide persistence, stale settings overwrites, renderer side effects and music playback retries.",
+      "Repairs ID3/WAV/MP4 metadata bounds, 2020 Spring Festival schedule data, calendar parser edge cases, lyric/theme styling, missing AppSettings fields and portable native-addon build coverage."
+    ],
+    "validation": "Pending: branch CI and regression checks have not yet been verified. This entry does not indicate that a 2.2.16 release has been published.",
+    "caveat": "Review on target Windows hardware is still required for WASAPI exclusive output, Turing serial behavior, multi-monitor HUD resizing and the native addon build.",
+    "previousTag": "v2.2.15"
+  },
   "v2.2.15": {
     "summary": "Makes the vertical floating HUD stop shrinking at the natural height required by its currently visible content, preventing an internal scrollbar during normal resizing.",
     "highlights": [

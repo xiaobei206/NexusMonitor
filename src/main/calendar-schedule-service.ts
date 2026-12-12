@@ -23,7 +23,7 @@ type LogFn = (message: string) => void;
 const REQUEST_TIMEOUT_MS = 10_000;
 const RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 const CACHE_REFRESH_MS = 45 * 24 * 60 * 60 * 1000;
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36 NexusMonitor/2.2.11';
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36 NexusMonitor/2.2.16';
 
 function decodeHtml(value: string): string {
   const safeCodePoint = (code: number) =>

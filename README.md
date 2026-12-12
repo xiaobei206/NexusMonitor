@@ -1,6 +1,8 @@
-# NexusMonitor 2.2.15 — Electron Edition (released; Windows CI Run #45931132667 passed)
+# NexusMonitor 2.2.16 — Electron Edition (audit-fix branch; CI and release pending)
 
 > **新对话 / 新开发者接手：先读 [START-HERE-NEXT-GPT.md](START-HERE-NEXT-GPT.md) 和根目录 [AGENTS.md](AGENTS.md)。** 入口文档列出阅读顺序、源码目录地图、验证命令与硬件验收边界。
+
+Audit-fix work for 2.2.16 is on `fix/audit-2.2.16`; the released `main` baseline remains 2.2.15 until CI verification and publication are complete.
 
 A Windows desktop hardware HUD rebuilt with Electron + React + TypeScript. The front-end is separate from a local .NET 10 hardware host.
 
