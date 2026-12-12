@@ -1,4 +1,6 @@
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -273,15 +275,17 @@ uint32_t GetUintProperty(napi_env env, napi_value object, const char* key, uint3
 class ByteRing {
  public:
   void Allocate(size_t capacity) {
+    std::lock_guard<std::mutex> lock(mutex_);
     buffer_.assign(capacity, 0);
     readPosition_.store(0, std::memory_order_relaxed);
     writePosition_.store(0, std::memory_order_relaxed);
   }
 
   size_t Write(const uint8_t* source, size_t length) {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (buffer_.empty() || source == nullptr || length == 0) return 0;
     const uint64_t write = writePosition_.load(std::memory_order_relaxed);
-    const uint64_t read = readPosition_.load(std::memory_order_acquire);
+    const uint64_t read = readPosition_.load(std::memory_order_relaxed);
     const size_t used = static_cast<size_t>(write - read);
     const size_t available = used >= buffer_.size() ? 0 : buffer_.size() - used;
     const size_t accepted = std::min(length, available);
@@ -294,9 +298,10 @@ class ByteRing {
   }
 
   size_t Read(uint8_t* destination, size_t length) {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (buffer_.empty() || destination == nullptr || length == 0) return 0;
     const uint64_t read = readPosition_.load(std::memory_order_relaxed);
-    const uint64_t write = writePosition_.load(std::memory_order_acquire);
+    const uint64_t write = writePosition_.load(std::memory_order_relaxed);
     const size_t available = static_cast<size_t>(write - read);
     const size_t count = std::min(length, available);
     const size_t offset = static_cast<size_t>(read % buffer_.size());
@@ -308,17 +313,20 @@ class ByteRing {
   }
 
   void Clear() {
-    const uint64_t write = writePosition_.load(std::memory_order_acquire);
+    std::lock_guard<std::mutex> lock(mutex_);
+    const uint64_t write = writePosition_.load(std::memory_order_relaxed);
     readPosition_.store(write, std::memory_order_release);
   }
 
   size_t Available() const {
-    const uint64_t read = readPosition_.load(std::memory_order_acquire);
-    const uint64_t write = writePosition_.load(std::memory_order_acquire);
+    std::lock_guard<std::mutex> lock(mutex_);
+    const uint64_t read = readPosition_.load(std::memory_order_relaxed);
+    const uint64_t write = writePosition_.load(std::memory_order_relaxed);
     return static_cast<size_t>(write - read);
   }
 
  private:
+  mutable std::mutex mutex_;
   std::vector<uint8_t> buffer_;
   std::atomic<uint64_t> readPosition_{0};
   std::atomic<uint64_t> writePosition_{0};
@@ -415,7 +423,8 @@ void AudioWorker(Engine* engine) {
     HRESULT sizeResult = audioClient->GetBufferSize(&alignedFrames);
     if (SUCCEEDED(sizeResult) && alignedFrames > 0) {
       duration = static_cast<REFERENCE_TIME>(
-          (static_cast<uint64_t>(alignedFrames) * 10000000ull) / engine->sampleRate);
+          (10000000.0 * static_cast<double>(alignedFrames) /
+           static_cast<double>(engine->sampleRate)) + 0.5);
       audioClient->Release();
       audioClient = nullptr;
       hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
@@ -749,6 +758,7 @@ napi_value Start(napi_env env, napi_callback_info info) {
 napi_value Stop(napi_env env, napi_callback_info info) {
   g_engine.startRequested.store(false, std::memory_order_release);
   if (g_engine.controlEvent) SetEvent(g_engine.controlEvent);
+  g_engine.ring.Clear();
   napi_value result;
   napi_get_boolean(env, true, &result);
   return result;
@@ -773,6 +783,7 @@ napi_value Write(napi_env env, napi_callback_info info) {
     return nullptr;
   }
   if (length % 8 != 0) { Throw(env, "float32 stereo PCM buffer must be frame-aligned."); return nullptr; }
+  if (!g_engine.worker.joinable() || g_engine.bytesPerFrame == 0) return JsNumber(env, 0);
   const auto* input = static_cast<const uint8_t*>(data);
   std::vector<uint8_t> converted;
   const size_t frames = length / 8;

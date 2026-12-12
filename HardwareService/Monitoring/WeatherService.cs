@@ -38,7 +38,8 @@ public sealed class WeatherService
         }
         var keyHash = string.IsNullOrWhiteSpace(apiKey) ? "public" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiKey))).Substring(0, 12);
         var secretHash = string.IsNullOrWhiteSpace(apiSecret) ? "none" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiSecret))).Substring(0, 12);
-        var cacheKey = $"{normalizedLocation}:{normalizedSource}:{keyHash}:{secretHash}:{apiHost}";
+        var normalizedHost = apiHost?.Trim().TrimEnd('/').ToLowerInvariant() ?? string.Empty;
+        var cacheKey = $"{normalizedLocation}:{normalizedSource}:{keyHash}:{secretHash}:{normalizedHost}";
         if (!forceRefresh && _cache is not null && DateTime.UtcNow - _cachedAt < TimeSpan.FromMinutes(12) && cacheKey == _cacheKey) return _cache;
 
         await _gate.WaitAsync(ct);
@@ -52,7 +53,7 @@ public sealed class WeatherService
             WeatherSnapshot? result = normalizedSource switch
             {
                 "open-meteo" => await GetOpenMeteoAsync(name, latitude, longitude, ct),
-                "qweather" => await GetQWeatherAsync(name, latitude, longitude, apiKey!, apiHost!, ct),
+                "qweather" => await GetQWeatherAsync(name, latitude, longitude, apiKey!, normalizedHost, ct),
                 "weathercn" => await GetWeatherCnAsync(name, latitude, longitude, apiKey!, ct),
                 "caiyun" => await GetCaiyunAsync(name, latitude, longitude, apiKey!, apiSecret!, ct),
                 "weatherapi" => await GetWeatherApiAsync(name, latitude, longitude, apiKey!, ct),
@@ -138,6 +139,36 @@ public sealed class WeatherService
     private static Task<JsonDocument> FetchBearerAsync(string url, string token, CancellationToken ct) =>
         FetchAsync(url, ct, request => request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token));
 
+    private static DateTimeOffset NowChina() =>
+        DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8));
+
+    private static void CleanupDocumentTask(Task<JsonDocument> task)
+    {
+        if (task.IsCompletedSuccessfully)
+        {
+            try { task.Result.Dispose(); } catch { }
+            return;
+        }
+        _ = task.ContinueWith(
+            static completed =>
+            {
+                if (completed.IsCompletedSuccessfully)
+                {
+                    try { completed.Result.Dispose(); } catch { }
+                }
+                else
+                {
+                    _ = completed.Exception;
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private static double? NormalizeHumidity(JsonElement element, string name) =>
+        N(element, name) is double humidity ? (humidity <= 1 ? humidity * 100 : humidity) : null;
+
     private static int? Percent(JsonElement element, string name)
     {
         var value = N(element, name);
@@ -201,12 +232,15 @@ public sealed class WeatherService
         var airUrl = $"https://air-quality-api.open-meteo.com/v1/air-quality?{coordinates}&current=pm10,pm2_5,ozone,nitrogen_dioxide,us_aqi&timezone=Asia%2FShanghai";
         var weatherTask = FetchAsync(weatherUrl, ct);
         var airTask = FetchAsync(airUrl, ct);
-        using var w = await weatherTask;
+        JsonDocument weatherDocument;
+        try { weatherDocument = await weatherTask; }
+        catch { CleanupDocumentTask(airTask); throw; }
+        using var w = weatherDocument;
         JsonDocument? airDoc = null;
         // Air quality is optional: an AQI failure must not invalidate current weather or forecasts.
         // Preserve caller cancellation, but treat every independent AQI failure as non-fatal.
         try { airDoc = await airTask; }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { CleanupDocumentTask(airTask); throw; }
         catch (Exception ex)
         { _logger.LogWarning("Open-Meteo air-quality request failed for {Location}: {ErrorType}; current weather remains available", name, ex.GetType().Name); }
         using (airDoc)
@@ -223,7 +257,7 @@ public sealed class WeatherService
             var wind = P(daily, "wind_speed_10m_max");
             var sunrise = ParseLocalTime(S(A(P(daily, "sunrise"), 0)));
             var sunset = ParseLocalTime(S(A(P(daily, "sunset"), 0)));
-            var currentTime = ParseLocalTime(S(P(current, "time"))) ?? DateTimeOffset.Now;
+            var currentTime = ParseLocalTime(S(P(current, "time"))) ?? NowChina();
             // Open-Meteo returns seven calendar days including today; retain the next six future days for the vertical HUD detail card.
             var dailyForecast = new List<WeatherDaySnapshot>(6);
             for (var i = 0; i < 7 && dailyForecast.Count < 6; i++)
@@ -253,7 +287,7 @@ public sealed class WeatherService
         var current = P(root, "current");
         var forecast = P(root, "forecast");
         var daysRoot = P(forecast, "forecastday");
-        var currentTime = ParseUnix(P(current, "last_updated_epoch")) ?? DateTimeOffset.Now;
+        var currentTime = ParseUnix(P(current, "last_updated_epoch")) ?? NowChina();
         var currentDay = A(daysRoot, 0);
         var currentDate = S(currentDay, "date");
         var currentAstro = P(currentDay, "astro");
@@ -291,7 +325,7 @@ public sealed class WeatherService
         using var w = await FetchAsync(weatherUrl, ct);
         var root = w.RootElement;
         var current = P(root, "current");
-        var now = ParseUnix(P(current, "dt")) ?? DateTimeOffset.Now;
+        var now = ParseUnix(P(current, "dt")) ?? NowChina();
         var hours = new List<WeatherHourSnapshot>();
         var hourly = P(root, "hourly");
         for (var i = 0; i < Length(hourly) && hours.Count < 6; i++)
@@ -312,7 +346,7 @@ public sealed class WeatherService
         // Air quality is optional: an AQI failure must not invalidate current weather or forecasts.
         // Preserve caller cancellation, but treat every independent AQI failure as non-fatal.
         try { airDoc = await FetchAsync($"https://api.openweathermap.org/data/2.5/air_pollution?lat={lat.ToString(CultureInfo.InvariantCulture)}&lon={lon.ToString(CultureInfo.InvariantCulture)}&appid={key}", ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { CleanupDocumentTask(airTask); throw; }
         catch (Exception ex) { _logger.LogWarning("OpenWeather air-quality request failed for {Location}: {ErrorType}; current weather remains available", name, ex.GetType().Name); }
         using (airDoc)
         {
@@ -344,12 +378,32 @@ public sealed class WeatherService
         var hourlyTask = FetchBearerAsync($"{root}/weather/v1/hourly/{coordinate}?hours=240&localTime=true&lang=zh", token, ct);
         var dailyTask = FetchBearerAsync($"{root}/weather/v1/daily/{coordinate}?days=7&localTime=true&lang=zh", token, ct);
         var airTask = FetchBearerAsync($"{root}/airquality/v1/current/{coordinate}?lang=zh", token, ct);
-        using var currentDoc = await currentTask;
-        using var hourlyDoc = await hourlyTask;
-        using var dailyDoc = await dailyTask;
+        JsonDocument currentDocument;
+        try { currentDocument = await currentTask; }
+        catch
+        {
+            CleanupDocumentTask(hourlyTask);
+            CleanupDocumentTask(dailyTask);
+            CleanupDocumentTask(airTask);
+            throw;
+        }
+        using var currentDoc = currentDocument;
+        JsonDocument hourlyDocument;
+        try { hourlyDocument = await hourlyTask; }
+        catch
+        {
+            CleanupDocumentTask(dailyTask);
+            CleanupDocumentTask(airTask);
+            throw;
+        }
+        using var hourlyDoc = hourlyDocument;
+        JsonDocument dailyDocument;
+        try { dailyDocument = await dailyTask; }
+        catch { CleanupDocumentTask(airTask); throw; }
+        using var dailyDoc = dailyDocument;
         JsonDocument? airDoc = null;
         try { airDoc = await airTask; }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { CleanupDocumentTask(airTask); throw; }
         catch (Exception ex) { _logger.LogWarning("QWeather V1 air-quality request failed for {Location}: {ErrorType}; weather remains available", name, ex.GetType().Name); }
         using (airDoc)
         {
@@ -357,7 +411,7 @@ public sealed class WeatherService
             var hourlyRoot = P(hourlyDoc.RootElement, "hours");
             var dailyRoot = P(dailyDoc.RootElement, "days");
             var airRoot = airDoc?.RootElement ?? default;
-            var now = DateTimeOffset.Now;
+            var now = NowChina();
             var hours = new List<WeatherHourSnapshot>();
             for (var i = 0; i < Length(hourlyRoot) && hours.Count < 6; i++)
             {
@@ -411,7 +465,7 @@ public sealed class WeatherService
             return new WeatherSnapshot(name, DateTimeOffset.UtcNow,
                 N(P(current, "temperature"), "value"),
                 N(P(current, "feelsLike"), "value"),
-                N(current, "humidity") is double humidity ? humidity * 100 : null,
+                NormalizeHumidity(current, "humidity"),
                 KmPerHour(P(P(current, "wind"), "speed"), "value"),
                 N(P(P(current, "wind"), "direction"), "degree"),
                 N(P(P(current, "precipitation"), "amount"), "value"),
@@ -429,7 +483,10 @@ public sealed class WeatherService
         var query = $"{lat.ToString("0.000", CultureInfo.InvariantCulture)},{lon.ToString("0.000", CultureInfo.InvariantCulture)}";
         var url = $"https://openapi.weathercn.com/locations/v1/cities/geoposition/search.json?q={Uri.EscapeDataString(query)}&language=zh-cn";
         using var document = await FetchAsync(url, ct, request => request.Headers.TryAddWithoutValidation("X-Gw-API-Key", apiKey));
-        var key = S(A(document.RootElement, 0), "Key");
+        var locationNode = document.RootElement.ValueKind == JsonValueKind.Array
+            ? A(document.RootElement, 0)
+            : document.RootElement;
+        var key = S(locationNode, "Key");
         if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("WeatherCN location lookup did not return a Location Key.");
         _weatherCnLocationCache[name] = (key, DateTimeOffset.UtcNow.AddHours(24));
         return key;
@@ -460,12 +517,32 @@ public sealed class WeatherService
         var hourlyTask = FetchAsync($"{root}/forecasts/v1/hourly/24hour/{locationKey}.json?language=zh-cn&metric=true", ct, request => request.Headers.TryAddWithoutValidation("X-Gw-API-Key", apiKey));
         var dailyTask = FetchAsync($"{root}/forecasts/v1/daily/10day/{locationKey}.json?language=zh-cn&details=true&metric=true", ct, request => request.Headers.TryAddWithoutValidation("X-Gw-API-Key", apiKey));
         var airTask = FetchAsync($"{root}/airquality/v1/global/observations/{locationKey}.json?language=zh-cn", ct, request => request.Headers.TryAddWithoutValidation("X-Gw-API-Key", apiKey));
-        using var currentDoc = await currentTask;
-        using var hourlyDoc = await hourlyTask;
-        using var dailyDoc = await dailyTask;
+        JsonDocument currentDocument;
+        try { currentDocument = await currentTask; }
+        catch
+        {
+            CleanupDocumentTask(hourlyTask);
+            CleanupDocumentTask(dailyTask);
+            CleanupDocumentTask(airTask);
+            throw;
+        }
+        using var currentDoc = currentDocument;
+        JsonDocument hourlyDocument;
+        try { hourlyDocument = await hourlyTask; }
+        catch
+        {
+            CleanupDocumentTask(dailyTask);
+            CleanupDocumentTask(airTask);
+            throw;
+        }
+        using var hourlyDoc = hourlyDocument;
+        JsonDocument dailyDocument;
+        try { dailyDocument = await dailyTask; }
+        catch { CleanupDocumentTask(airTask); throw; }
+        using var dailyDoc = dailyDocument;
         JsonDocument? airDoc = null;
         try { airDoc = await airTask; }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { CleanupDocumentTask(airTask); throw; }
         catch (Exception ex) { _logger.LogWarning("WeatherCN air-quality request failed for {Location}: {ErrorType}; weather remains available", name, ex.GetType().Name); }
         using (airDoc)
         {
@@ -473,7 +550,7 @@ public sealed class WeatherService
             var hourly = hourlyDoc.RootElement;
             var daily = P(dailyDoc.RootElement, "DailyForecasts");
             var air = airDoc?.RootElement ?? default;
-            var now = DateTimeOffset.Now;
+            var now = NowChina();
             var hours = new List<WeatherHourSnapshot>();
             for (var i = 0; i < Length(hourly) && hours.Count < 6; i++)
             {
@@ -601,7 +678,7 @@ public sealed class WeatherService
         var realtime = P(result, "realtime");
         var hourly = P(result, "hourly");
         var daily = P(result, "daily");
-        var now = ParseUnix(P(root, "server_time")) ?? DateTimeOffset.Now;
+        var now = ParseUnix(P(root, "server_time")) ?? NowChina();
         var hours = new List<WeatherHourSnapshot>();
         var hourTemps = P(hourly, "temperature");
         var hourPrecip = P(hourly, "precipitation");
@@ -630,11 +707,15 @@ public sealed class WeatherService
         }
         var air = P(realtime, "air_quality");
         var aqi = P(air, "aqi");
-        var sunrise = ParseLocalTime(S(A(P(daily, "astro"), 0), "sunrise"));
-        var sunset = ParseLocalTime(S(A(P(daily, "astro"), 0), "sunset"));
+        var astro0 = A(P(daily, "astro"), 0);
+        var astroDate = S(astro0, "date")?.Split('T')[0] ?? now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var sunriseElement = P(astro0, "sunrise");
+        var sunsetElement = P(astro0, "sunset");
+        var sunrise = ParseLocalTime(S(sunriseElement)) ?? ParseClock(astroDate, S(sunriseElement, "time"));
+        var sunset = ParseLocalTime(S(sunsetElement)) ?? ParseClock(astroDate, S(sunsetElement, "time"));
         return new WeatherSnapshot(name, DateTimeOffset.UtcNow,
             N(realtime, "temperature"), N(realtime, "apparent_temperature"),
-            N(realtime, "humidity") is double humidity ? humidity * 100 : null,
+            NormalizeHumidity(realtime, "humidity"),
             N(P(realtime, "wind"), "speed") is double wind ? wind * 3.6 : null,
             N(P(realtime, "wind"), "direction"),
             N(P(P(realtime, "precipitation"), "local"), "intensity"),

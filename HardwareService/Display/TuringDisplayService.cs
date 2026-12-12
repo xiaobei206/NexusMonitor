@@ -67,7 +67,12 @@ public sealed class TuringDisplayService : IDisposable
         foreach (var portName in SerialPort.GetPortNames())
             if (!ports.Any(x => x.Port.Equals(portName, StringComparison.OrdinalIgnoreCase)))
                 ports.Add(new TuringDevice(portName, $"Serial Port ({portName})", "", false));
-        if (ports.Any(x => x.IsTuring)) _deviceFound = true;
+        var foundAnyTuring = ports.Any(x => x.IsTuring);
+        lock (_gate)
+        {
+            if (foundAnyTuring || !IsCommunicationReady())
+                _deviceFound = foundAnyTuring;
+        }
         return ports.OrderByDescending(x => x.IsTuring).ThenBy(x => x.Port).ToArray();
     }
 
@@ -185,6 +190,11 @@ public sealed class TuringDisplayService : IDisposable
                 _message = "副屏未连接";
                 return BuildStatus();
             }
+            if (orientation is not (100 or 101 or 102 or 103))
+            {
+                _message = "方向参数无效，仅支持 100/101/102/103";
+                return BuildStatus();
+            }
             try
             {
                 SetOrientationInternal(orientation);
@@ -255,24 +265,38 @@ public sealed class TuringDisplayService : IDisposable
         }
     }
 
-    public object SendPatches(IReadOnlyList<TuringPatch> patches)
+    public object SendPatches(IReadOnlyList<TuringPatch>? patches)
     {
         lock (_gate)
         {
             var serial = _serial;
-            if (!IsCommunicationReady() || serial is null) return new { ok = false, message = "副屏未连接" };
+            if (!IsCommunicationReady() || serial is null) return new { ok = false, sent = 0, message = "副屏未连接" };
+            if (patches is null || patches.Count == 0)
+                return new { ok = true, sent = 0, message = "无有效区域" };
+
+            var (frameWidth, frameHeight) = TuringProtocol.FrameSizeForOrientation(_orientation);
+            var prepared = new List<(TuringPatch Patch, byte[] Data)>(patches.Count);
+            foreach (var patch in patches)
+            {
+                if (patch is null || patch.Width <= 0 || patch.Height <= 0 || patch.X < 0 || patch.Y < 0
+                    || (long)patch.X + patch.Width > frameWidth || (long)patch.Y + patch.Height > frameHeight
+                    || string.IsNullOrWhiteSpace(patch.DataBase64)) continue;
+                byte[] data;
+                try { data = Convert.FromBase64String(patch.DataBase64); }
+                catch (FormatException) { continue; }
+                var expectedLength = (long)patch.Width * patch.Height * 2;
+                if (expectedLength > int.MaxValue || data.LongLength != expectedLength) continue;
+                prepared.Add((patch, data));
+            }
+
             var sent = 0;
             try
             {
-                var (frameWidth, frameHeight) = TuringProtocol.FrameSizeForOrientation(_orientation);
-                foreach (var p in patches)
+                var chunkSize = TuringProtocol.ImageChunkSize(frameWidth);
+                foreach (var (patch, data) in prepared)
                 {
-                    if (p.Width <= 0 || p.Height <= 0 || p.X < 0 || p.Y < 0 || p.X + p.Width > frameWidth || p.Y + p.Height > frameHeight) continue;
-                    var data = Convert.FromBase64String(p.DataBase64);
-                    if (data.Length != p.Width * p.Height * 2) continue;
-                    SendCommand(DisplayBitmap, p.X, p.Y, p.X + p.Width - 1, p.Y + p.Height - 1);
+                    SendCommand(DisplayBitmap, patch.X, patch.Y, patch.X + patch.Width - 1, patch.Y + patch.Height - 1);
                     // Upstream Rev A chunks by the full display width, not the patch width.
-                    var chunkSize = TuringProtocol.ImageChunkSize(frameWidth);
                     for (var offset = 0; offset < data.Length; offset += chunkSize)
                     {
                         var count = Math.Min(chunkSize, data.Length - offset);
@@ -321,9 +345,10 @@ public sealed class TuringDisplayService : IDisposable
         Exception? lastError = null;
         for (var attempt = 1; attempt <= 3; attempt++)
         {
+            SerialPort? port = null;
             try
             {
-                var port = new SerialPort(portName, 115200, Parity.None, 8, StopBits.One)
+                port = new SerialPort(portName, 115200, Parity.None, 8, StopBits.One)
                 {
                     Handshake = Handshake.RequestToSend,
                     ReadTimeout = 1300,
@@ -335,6 +360,7 @@ public sealed class TuringDisplayService : IDisposable
             }
             catch (Exception exception)
             {
+                try { port?.Dispose(); } catch { }
                 lastError = exception;
                 if (attempt < 3) Thread.Sleep(250);
             }
