@@ -463,10 +463,12 @@ test('all visible player surfaces share one four-state playback selector', () =>
 
 test('WASAPI exclusive handoff releases the shared endpoint and activates reactive session effects', () => {
   const player = read('src/renderer/music-player.tsx');
-  const openEffect = player.indexOf("useEffect(() => {\n    let cancelled = false;\n    const trackId = state?.currentTrackId");
-  const openEnd = player.indexOf("\n  useEffect(() => {\n    if (!exclusiveEnabled", openEffect);
-  assert.ok(openEffect >= 0 && openEnd > openEffect, 'exclusive open effect must remain a discrete lifecycle');
-  const open = player.slice(openEffect, openEnd);
+  const disableEffect = player.indexOf("const disable = async () =>");
+  const openStart = player.indexOf("const open = async () => {", disableEffect);
+  const openEnd = player.indexOf("void open().catch", openStart);
+  assert.ok(disableEffect >= 0 && openStart > disableEffect && openEnd > openStart,
+    'exclusive open effect must keep a discrete async-open lifecycle');
+  const open = player.slice(openStart, openEnd);
   assert.match(open, /typeof context\.setSinkId !== 'function'/);
   assert.match(open, /context\.setSinkId\(\{ type: 'none' \}\)/);
   assert.match(open, /silentSink\.type !== 'none'/);
