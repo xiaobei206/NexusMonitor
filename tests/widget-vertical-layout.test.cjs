@@ -36,11 +36,10 @@ test('vertical HUD right-click menu controls persistent resizing and size lockin
   assert.match(main, /checked: currentSettings\.widgetResizeEnabled !== false/);
   assert.match(main, /saveSettings\(\{ widgetResizeEnabled: item\.checked \}\)/);
   assert.match(main, /widgetWindow\.setResizable\(item\.checked\)/);
-  assert.match(main, /ipcMain\.handle\('widget:resize-to'/);
-  assert.match(main, /scheduleWidgetDimensionPersistence\(win\)/);
-  assert.match(preload, /resizeWidgetTo:.*widget:resize-to/);
-  assert.match(app, /className="widget-resize-grip"/);
-  assert.match(css, /\.widget-resize-grip\{position:absolute/);
+  assert.match(main, /win\.setMinimumSize\(Math\.max\(280, minimumWidth\), minimumHeight\)/);
+  assert.doesNotMatch(main, /ipcMain\.handle\('widget:resize-to'/);
+  assert.doesNotMatch(app, /widget-resize-grip/);
+  assert.doesNotMatch(css, /widget-resize-grip/);
   assert.match(main, /persistWidgetDimensionsNow\(thisWidget\)/);
   assert.match(css, /\.widget-shell\.vertical \.widget-bar\{width:100%;min-width:0;flex:1 1 auto\}/);
 });
