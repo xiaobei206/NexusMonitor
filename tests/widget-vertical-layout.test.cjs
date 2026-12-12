@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'src/renderer/App.tsx'), 'utf8');
 const main = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'src/renderer/styles.css'), 'utf8');
+const preload = fs.readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
 const docking = fs.readFileSync(path.join(root, 'src/main/widget-docking.ts'), 'utf8');
 
 test('vertical HUD uses a dedicated icon-led information layout with weekday and richer weather', () => {
@@ -35,15 +36,22 @@ test('vertical HUD right-click menu controls persistent resizing and size lockin
   assert.match(main, /checked: currentSettings\.widgetResizeEnabled !== false/);
   assert.match(main, /saveSettings\(\{ widgetResizeEnabled: item\.checked \}\)/);
   assert.match(main, /widgetWindow\.setResizable\(item\.checked\)/);
+  assert.match(main, /win\.setMinimumSize\(Math\.max\(280, minimumWidth\), minimumHeight\)/);
+  assert.match(main, /widgetResizePolicyVersion !== 1/);
+  assert.match(main, /currentSettings\.widgetResizeEnabled = true/);
+  assert.doesNotMatch(main, /ipcMain\.handle\('widget:resize-to'/);
+  assert.doesNotMatch(app, /widget-resize-grip/);
+  assert.doesNotMatch(css, /widget-resize-grip/);
   assert.match(main, /persistWidgetDimensionsNow\(thisWidget\)/);
   assert.match(css, /\.widget-shell\.vertical \.widget-bar\{width:100%;min-width:0;flex:1 1 auto\}/);
 });
 
-test('vertical HUD sections keep natural height and hide the complete optional daily forecast on shorter screens', () => {
+test('vertical HUD keeps the three-day forecast visible at common desktop heights', () => {
   assert.match(css, /\.widget-shell\.vertical \.widget-bar > \.widget-vertical-row,[\s\S]*?flex: 0 0 auto;/);
-  assert.match(css, /@media\(max-height:1180px\)\s*\{\s*\.widget-shell\.vertical \.widget-vertical-daily-block\{display:none\}/);
+  assert.doesNotMatch(css, /@media\(max-height:(?:1180|920|700)px\)[\s\S]{0,160}widget-vertical-daily-block\{display:none\}/);
   assert.match(css, /\.widget-shell\.vertical \.widget-bar > \.nm-widget-player/);
   assert.match(app, /widget-vertical-forecast-block widget-vertical-daily-block/);
+  assert.match(app, /未来 3 天/);
 });
 
 test('vertical HUD restores disk capacity and separate download/upload bars', () => {
@@ -90,7 +98,8 @@ test('vertical HUD native minimum height tracks natural visible content and hori
   assert.match(preload, /setWidgetContentMinimumHeight: \(height: number\) => ipcRenderer\.invoke\('widget:set-content-min-height', height\)/);
   assert.match(types, /setWidgetContentMinimumHeight\(height: number\): Promise<number \| false>/);
   assert.match(main, /event\.sender !== widgetWindow\.webContents/);
-  assert.match(main, /win\.setMinimumSize\(minimumWidth, minimumHeight\)/);
-  assert.match(main, /bounds\.height < minimumHeight/);
-  assert.match(main, /resolveVerticalWidgetMinimumHeight\(measuredHeight, display\.workArea\.height, 420\)/);
+  assert.match(main, /const minimumHeight = 420/);
+  assert.match(main, /win\.setMinimumSize\(Math\.max\(280, minimumWidth\), minimumHeight\)/);
+  assert.doesNotMatch(main, /bounds\.height < minimumHeight/);
+  assert.doesNotMatch(main, /resolveVerticalWidgetMinimumHeight\(measuredHeight, display\.workArea\.height, 420\)/);
 });

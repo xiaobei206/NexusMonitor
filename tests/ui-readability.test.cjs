@@ -35,13 +35,17 @@ test('floating HUD labels use readable metadata text instead of micro text', () 
 });
 
 
-test('vertical HUD resizes freely by default, remembers its size and keeps short-screen forecast behavior', () => {
+test('vertical HUD uses native resize with content scrolling and always keeps its three-day forecast', () => {
   assert.match(main, /resizable: !vertical \|\| currentSettings\.widgetResizeEnabled !== false/);
   assert.match(main, /widgetWindow\.setResizable\(currentSettings\.orientation !== 'vertical' \|\| currentSettings\.widgetResizeEnabled !== false\)/);
+  assert.match(main, /win\.setMinimumSize\(Math\.max\(280, minimumWidth\), minimumHeight\)/);
+  assert.match(main, /widgetResizePolicyVersion !== 1/);
+  assert.doesNotMatch(main, /ipcMain\.handle\('widget:resize-to'/);
+  assert.doesNotMatch(app, /widget-resize-grip/);
   assert.match(main, /widgetVerticalDisplaySizes/);
   assert.ok(docking.includes('width: 340, height: 900'));
   assert.ok(docking.includes('preferredVerticalHeight = 900'));
-  assert.match(css, /@media\(max-height:1180px\)[\s\S]*?\.widget-shell\.vertical \.widget-vertical-daily-block\{display:none\}/);
+  assert.doesNotMatch(css, /widget-vertical-daily-block\{display:none\}/);
 });
 
 test('weather and custom sensor blocks have responsive HUD layouts', () => {

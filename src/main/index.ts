@@ -15,7 +15,7 @@ import { RotatingLogger } from './logger';
 import { restartDelayMs } from './service-backoff';
 import { SnapshotCoordinator } from './snapshot-coordinator';
 import { fitWindowToWorkArea } from './window-layout';
-import { clampWidgetBounds, dockWidgetBounds, hideWidgetBounds, resolveDockEdge, resizeWidgetForOrientation, resolveSavedVerticalWidgetSize, resolveVerticalWidgetMinimumHeight } from './widget-docking';
+import { clampWidgetBounds, dockWidgetBounds, hideWidgetBounds, resolveDockEdge, resizeWidgetForOrientation, resolveSavedVerticalWidgetSize } from './widget-docking';
 import type { DockEdge } from './widget-docking';
 import { calculateWidgetDetailLayout } from './widget-detail-window';
 import { isFullscreenOnWidgetDisplay } from './fullscreen-detection';
@@ -56,7 +56,6 @@ let widgetDockEdge: DockEdge | null = null;
 let widgetRestoreBounds: { x: number; y: number; width: number; height: number } | null = null;
 let widgetRestoreMinSize: [number, number] | null = null;
 let widgetEdgeHidden = false;
-let widgetVerticalContentMinHeight = 420;
 let widgetResizeSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let widgetFullscreenMonitor: ChildProcess | null = null;
 let widgetFullscreenActive = false;
@@ -244,6 +243,18 @@ function getSettingsPath() { return join(app.getPath('userData'), 'settings.json
 function loadSettings() {
   try { currentSettings = JSON.parse(readFileSync(getSettingsPath(), 'utf8')); }
   catch { currentSettings = {}; }
+  // One-time recovery from the old vertical-HUD resize lock. Start 2.2.17
+  // unlocked so the user can size the window freely, then let the context-menu
+  // checkbox persist an intentional manual lock for future launches.
+  if (currentSettings.widgetResizePolicyVersion !== 1) {
+    currentSettings.widgetResizeEnabled = true;
+    currentSettings.widgetResizePolicyVersion = 1;
+    try {
+      const file = getSettingsPath();
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(currentSettings, null, 2), 'utf8');
+    } catch { /* a failed settings migration must not block application startup */ }
+  }
   return currentSettings;
 }
 function musicLibraryPath() { return join(app.getPath('userData'), 'music-library.json'); }
@@ -942,7 +953,6 @@ function saveSettings(next: Record<string, unknown>, fromRenderer = false) {
     delete sanitized.widgetVerticalDisplaySizes;
   }
   currentSettings = { ...currentSettings, ...sanitized };
-  if (previous.orientation !== currentSettings.orientation) widgetVerticalContentMinHeight = 420;
   if (previous.usbDisplayMode !== currentSettings.usbDisplayMode && currentSettings.usbDisplayMode === 'music-only') {
     usbDisplayRestorePending = false;
     closeUsbDisplayWindow();
@@ -1653,30 +1663,15 @@ function applyWidgetContentMinimumHeight(rawHeight: unknown): number | false {
   if (!win || win.isDestroyed() || currentSettings.orientation !== 'vertical') return false;
   const measuredHeight = Number(rawHeight);
   if (!Number.isFinite(measuredHeight) || measuredHeight < 1 || measuredHeight > 10_000) return false;
-  const referenceBounds = widgetEdgeHidden && widgetRestoreBounds ? widgetRestoreBounds : win.getBounds();
-  const display = screen.getDisplayMatching(referenceBounds);
-  const minimumHeight = resolveVerticalWidgetMinimumHeight(measuredHeight, display.workArea.height, 420);
-  widgetVerticalContentMinHeight = minimumHeight;
+  // Content scrolls inside the vertical HUD. It must never force the user's
+  // chosen window dimensions to grow or make the native resize range unusable.
+  const minimumHeight = 420;
   if (widgetEdgeHidden) {
     if (widgetRestoreMinSize) widgetRestoreMinSize = [widgetRestoreMinSize[0], minimumHeight];
-    if (widgetRestoreBounds && widgetRestoreBounds.height < minimumHeight) {
-      const y = widgetDockEdge === 'bottom'
-        ? display.workArea.y + display.workArea.height - minimumHeight
-        : widgetRestoreBounds.y;
-      widgetRestoreBounds = clampWidgetBounds({ ...widgetRestoreBounds, y, height: minimumHeight }, display.workArea);
-    }
     return minimumHeight;
   }
-  const bounds = win.getBounds();
   const [minimumWidth] = win.getMinimumSize();
-  win.setMinimumSize(minimumWidth, minimumHeight);
-  if (bounds.height < minimumHeight) {
-    const y = widgetDockEdge === 'bottom'
-      ? display.workArea.y + display.workArea.height - minimumHeight
-      : bounds.y;
-    const nextBounds = clampWidgetBounds({ ...bounds, y, height: minimumHeight }, display.workArea);
-    win.setBounds(nextBounds, false);
-  }
+  win.setMinimumSize(Math.max(280, minimumWidth), minimumHeight);
   return minimumHeight;
 }
 
@@ -1778,9 +1773,7 @@ function buildWidgetContextMenu() {
       if (widgetWindow && !widgetWindow.isDestroyed()) persistWidgetDimensionsNow(widgetWindow);
       saveSettings({ widgetResizeEnabled: item.checked });
       if (widgetWindow && !widgetWindow.isDestroyed() && !widgetEdgeHidden) {
-        const display = screen.getDisplayMatching(widgetWindow.getBounds());
-        const minHeight = resolveVerticalWidgetMinimumHeight(widgetVerticalContentMinHeight, display.workArea.height, 420);
-        widgetWindow.setMinimumSize(280, minHeight);
+        widgetWindow.setMinimumSize(280, 420);
         widgetWindow.setResizable(item.checked);
       }
     },
@@ -2185,6 +2178,7 @@ ipcMain.handle('calendar:get-schedule', (event, rawYear: number) => {
 });
 ipcMain.handle('widget:close-calendar', () => closeWidgetCalendar());
 ipcMain.handle('widget:move-to', (_event, position: { x: number; y: number }) => moveWidgetTo(position));
+
 ipcMain.handle('widget:snap-edge', () => snapWidgetToEdge());
 ipcMain.handle('widget:hide-edge', () => hideWidgetToEdge());
 ipcMain.handle('widget:reveal-edge', () => revealWidgetFromEdge());
