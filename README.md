@@ -2,7 +2,7 @@
 
 > **新对话 / 新开发者接手：先读 [START-HERE-NEXT-GPT.md](START-HERE-NEXT-GPT.md) 和根目录 [AGENTS.md](AGENTS.md)。** 入口文档列出阅读顺序、源码目录地图、验证命令与硬件验收边界。
 
-Version 2.2.18 is under validation for a WASAPI Exclusive USB-audio fix. The 2.2.17 release restores native vertical HUD resizing and keeps the three-day forecast available. Hosted CI does not replace target-PC acceptance for audible WASAPI Exclusive playback.
+Version 2.2.18 is published. [Windows CI Run #293](https://github.com/xiaobei206/NexusMonitor/actions/runs/48929915229) passed the full build and release workflow. WASAPI Exclusive USB audio still requires audible-output acceptance on the target PC.
 
 A Windows desktop hardware HUD rebuilt with Electron + React + TypeScript. The front-end is separate from a local .NET 10 hardware host.
 
