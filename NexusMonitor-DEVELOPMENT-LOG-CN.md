@@ -17,6 +17,7 @@
 ### 验收边界
 - Windows CI Run #293 已通过全部门禁：Main/Node、Renderer TypeScript/Vite、native WASAPI、PawnIO、.NET HardwareService、Hardware/Storage、NSIS、SHA-256、Release 发布、Release 文案同步与 artifact 上传。
 - CI 无法验证目标机真实声音；安装后需在 P4 Mono UAC Direct v62 上验证 Exclusive 音量输出、acceptedBytes、framesRendered、underruns，以及故障时恢复普通共享输出。
+- 发布后的主分支 [Run #300](https://github.com/xiaobei206/NexusMonitor/actions/runs/48930589130) 在提交 `1d87242cff38aa81827424ab7505270d8027b174` 上再次通过版本门禁、Main/Node、Renderer、native WASAPI、PawnIO、.NET HardwareService、Hardware/Storage 和 Release 文案同步。因 v2.2.18 Release 已存在，工作流按设计跳过 NSIS 重建、checksum、重复发布和 artifact 上传；安装包尺寸与 SHA 仍以 Run #293 为准.
 
 ---
 
@@ -181,7 +182,7 @@
 
 # NexusMonitor 统一开发日志（跨版本唯一主记录）
 
-**当前正式发布：2.2.11；下一行为版本从 2.2.12 开始。唯一工作基线：GitHub main。**  
+**当前正式发布：2.2.18；下一行为版本从 2.2.19 开始。唯一工作基线：GitHub main。**  
 **记录规则：** 每个正式版本都追加到本文件；历史测试结果不能冒充当前版本测试结果。保留失败尝试、取消的运行、已验证结果与仍需实机验收的事项。
 
 ## 2.2.8（2026-11-08，已正式发布）
