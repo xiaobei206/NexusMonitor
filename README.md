@@ -68,25 +68,43 @@ See [Chinese setup guide](docs/SETUP_CN.md), [USB display notes](docs/USB_DISPLA
 - Disk read/write throughput and active time use Windows PhysicalDisk performance data; temperature still depends on whether the hardware/controller exposes an LHM sensor. The 16GB Intel Optane device may be hidden behind Intel RST caching; independent drive telemetry depends on how Windows enumerates it.
 - The Turing Revision A protocol is based on the public 1A86:5722 reference: 6 × `0x45` handshake, 115200 baud with RTS/CTS, orientation command 121, bitmap command 197, RGB565 little-endian. Handshake, brightness, screen power, all four orientations and full/16×8 image output were tested on the target COM3 screen. Long-run stability and USB unplug/replug remain for Phase 4F. Do not leave the original `UsbMonitor.exe` connected at the same time.
 - Plugin manifests can be imported and enabled/disabled; this release does not execute arbitrary third-party code. Sensor-provider, dashboard-widget, theme-pack and output-adapter runtime contracts are documented, but a third-party plugin execution sandbox is not included yet.
-- **2.1.8 Windows build is verified by GitHub Actions** on the hosted Windows 2025 runner: Node 24.22.2 / npm 11.19.1, version consistency 14/14, `npm.cmd run test:main`, Renderer/Vite production build, verified official PawnIO MCHBAR resource, .NET 10 Release build (0 warnings / 0 errors), `npm.cmd run test:storage`, NSIS packaging, SHA-256 generation and GitHub Release publication all succeeded in [workflow run 42239092025](https://github.com/xiaobei206/NexusMonitor/actions/runs/42239092025). The resulting installer is `NexusMonitor-2.1.8-Setup.exe` (159,898,662 bytes; SHA-256 `ee173577851a025b95450422a9ec31c7aebcc9ec556dce9e09d31ad7299426e3`). This hosted build does not replace physical validation of the 3.5-inch COM3 screen, 5-inch USB display, multi-monitor placement or first-launch GUI behaviour. The installer is **not code-signed** because no signing certificate was configured.
+## Current 2.2.18 release evidence
+
+- The published Windows installer was built by main-branch [Run #293](https://github.com/xiaobei206/NexusMonitor/actions/runs/48929915229), on merge commit `218a4a6c03b5db57d1b795839bd207dc18336ce7`. All 14 version checks, Main/Node regression tests, Renderer TypeScript/Vite, native WASAPI build, PawnIO verification, .NET HardwareService, Hardware/Storage tests, NSIS packaging, SHA-256 generation, Release publication, description synchronization and artifact upload passed.
+- Installer: [NexusMonitor-2.2.18-Setup.exe](https://github.com/xiaobei206/NexusMonitor/releases/download/v2.2.18/NexusMonitor-2.2.18-Setup.exe), 160,073,433 bytes. SHA-256: `fcea349c8ee15c4e63c757a0cf6eb0d1daea2be29e856528b89be7040977d56f`.
+- Post-release [Run #300](https://github.com/xiaobei206/NexusMonitor/actions/runs/48930589130) also passed the version, code, build and test stages and synchronized published Release descriptions. Because v2.2.18 already existed, it correctly skipped rebuilding/re-uploading the installer; Run #293 remains the authoritative installer build.
+- Hosted CI cannot prove that the physical P4 Mono UAC Direct v62 produces audible sound in Exclusive mode. Treat speaker output and live PCM counters as target-PC acceptance items. The installer is unsigned because no code-signing certificate is configured.
 
 ## License notes
 
 NexusMonitor source in this package is provided for the user's development/testing. Third-party components keep their own licenses: Electron (MIT), React (MIT), Lucide (ISC), LibreHardwareMonitorLib (MPL-2.0). Review the included package licenses before redistribution.
 
 
-## Current source handoff
+## Current source and handoff
 
-The current source line is **main / 2.2.12**; the previous completed release is [NexusMonitor 2.2.11](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.11). This personal repository is developed directly on main; no feature branches or PRs unless explicitly requested.
+The current application version on `main` is **2.2.18**, published as [GitHub Release v2.2.18](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.18). Do not use the older handoff/build-report files below as the current status source.
 
-- Current handoff: [NexusMonitor-2.2.12-HANDOFF-CN.md](NexusMonitor-2.2.12-HANDOFF-CN.md)
-- Current build report: [NexusMonitor-2.2.12-BUILD-REPORT.md](NexusMonitor-2.2.12-BUILD-REPORT.md)
-- Canonical development log: [NexusMonitor-DEVELOPMENT-LOG-CN.md](NexusMonitor-DEVELOPMENT-LOG-CN.md)
-- 2.2.6 adds three selectable provider adapters: QWeather V1 with locally signed Ed25519 JWT, WeatherCN standard API, and Caiyun V2.6 HMAC-SHA256 authentication. Existing Open-Meteo, WeatherAPI and OpenWeather choices remain.
-- QWeather private keys, WeatherCN / WeatherAPI / OpenWeather API keys and Caiyun App Key / Secret are encrypted with Electron safeStorage. Only public QWeather metadata is shared with renderer windows.
-- The vertical HUD is designed for 340×1200 logical pixels and cannot be manually resized. Actual bounds are clamped to the selected display work area; old remembered heights are ignored.
-- 2.2.7 fixes a music repeat-playback race: transient paused state during an ended→play restart no longer cancels the pending `play()` request or surfaces a normal `AbortError` as a playback failure. All play calls now share a cancellable state-aware path.
-- 2.2.7 does not change the native WASAPI backend. The prior target-PC observation remains: P4 Mono UAC Direct v62 was silent with WASAPI Exclusive enabled and ordinary playback returned after Exclusive was disabled; this new release does not claim to fix that separate issue.
+- Current handoff: [NexusMonitor-2.2.18-HANDOFF-CN.md](NexusMonitor-2.2.18-HANDOFF-CN.md)
+- Current build report: [NexusMonitor-2.2.18-BUILD-REPORT.md](NexusMonitor-2.2.18-BUILD-REPORT.md)
+- Current Windows acceptance commands: [NexusMonitor-2.2.18-Windows-验收命令.txt](NexusMonitor-2.2.18-Windows-验收命令.txt)
+- Current versioned build/validation entry: [NexusMonitor-2.2.18-BUILD-RELEASE.cjs](NexusMonitor-2.2.18-BUILD-RELEASE.cjs)
+- Canonical cross-version record: [NexusMonitor-DEVELOPMENT-LOG-CN.md](NexusMonitor-DEVELOPMENT-LOG-CN.md)
+- Release-note source and automation: [.github/release-notes.json](.github/release-notes.json), [scripts/sync-release-notes.cjs](scripts/sync-release-notes.cjs), [RELEASE-NOTES-GUIDELINES.md](RELEASE-NOTES-GUIDELINES.md)
+- Repository rules and architecture constraints: [AGENTS.md](AGENTS.md)
+- Version contract check: `node scripts/validate-release-version.cjs`
+
+### Current product and acceptance state
+
+- The weather provider adapters introduced in 2.2.6 remain available: Open-Meteo, QWeather V1, WeatherCN, Caiyun V2.6, WeatherAPI and OpenWeather. Provider credentials remain protected by Electron safeStorage as described in the implementation notes.
+- The vertical HUD currently defaults to 340×900 only when no valid remembered size exists, remembers per-display width/height, and supports the persistent right-click resize lock. Its minimum size is 280×420; short layouts scroll internally and retain access to the three-day forecast.
+- Version 2.2.18 changes the WASAPI Exclusive path: it hands the active AudioContext to Chromium's hardware-free `{ type: 'none' }` sink before native Exclusive open, repairs the React session activation race, and fixes the native event-driven buffer lifecycle. The old P4 silence observation is historical; real audible output on the target PC still needs confirmation.
+- The default repository workflow is direct development on `main`; use a feature branch or PR only when explicitly requested.
+
+### Historical version context (not current operating instructions)
+
+- 2.2.7 fixed the music repeat-playback race around an `ended → play()` restart. Its contemporaneous note that the native WASAPI backend was unchanged was true for 2.2.7 only; it was superseded by the 2.2.18 Exclusive-path fixes.
+- 2.2.4 established the initial selected-output binding before connecting the single `MediaElementAudioSourceNode`. That initial endpoint verification remains relevant; 2.2.18 adds a separate handoff to the hardware-free sink when native Exclusive playback starts.
+
 
 ### Historical 2.2.4 release baseline
 
@@ -102,16 +120,16 @@ Automatic lyrics remain available: same-name local LRC first, then LRCLIB metada
 
 Hosted CI does not prove the P4 physical speaker is audible. Real P4 output, exclusive-mode on/off recovery and device hot-plug remain target-PC acceptance items.
 
-lder Lake Iris Xe GT temperature experiment
+Alder Lake Iris Xe GT temperature experiment
 
 For an Intel Alder Lake system where IGCL exposes GPU clocks/power but not temperature, see `docs/ALDERLAKE_GT_TEMPERATURE_CN.md`. The probe uses the official PawnIO `IntelMCHBAR` read module and only reads `THERM_STATUS_GT` at MCHBAR offset `0x59C0`; it never writes PCI configuration or hardware control registers. Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\fetch-mchbar-module.ps1` once before building the hardware service. The project now fails the .NET build if the resource is missing, instead of silently omitting it. If the module or register validation is unavailable, the GPU temperature remains `—`.
 
 
 ## Repository history and operating records
 
-- The canonical cross-version development record is `NexusMonitor-DEVELOPMENT-LOG-CN.md`.
-- Current handoff and build / CI boundaries are in `NexusMonitor-2.2.7-HANDOFF-CN.md` and `NexusMonitor-2.2.7-BUILD-REPORT.md`. 正式发布：[NexusMonitor 2.2.7](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.7)（Windows CI Run #204 success）；target-PC playback acceptance remains documented separately.
-- Each GitHub Actions run retains its complete build/test log; see the linked 2.1.8 run above. Per-user application runtime logs and settings remain local under `%APPDATA%\\NexusMonitor` and are intentionally not committed.
+- The current handoff, build evidence and target-PC acceptance boundary are in the 2.2.18 files linked above.
+- The canonical cross-version development record is `NexusMonitor-DEVELOPMENT-LOG-CN.md`; historical version reports remain in the repository for provenance and must not be treated as current instructions.
+- Every Actions run retains its own build/test log. Per-user application settings and runtime logs remain local under `%APPDATA%\\NexusMonitor` and are intentionally not committed.
 - Versioned engineering references and the historical patch archive are under `docs/`.
 
 
