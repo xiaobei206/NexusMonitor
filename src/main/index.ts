@@ -15,7 +15,7 @@ import { RotatingLogger } from './logger';
 import { restartDelayMs } from './service-backoff';
 import { SnapshotCoordinator } from './snapshot-coordinator';
 import { fitWindowToWorkArea } from './window-layout';
-import { clampWidgetBounds, dockWidgetBounds, hideWidgetBounds, resolveDockEdge, resizeWidgetForOrientation, resolveSavedVerticalWidgetSize, resolveVerticalWidgetMinimumHeight } from './widget-docking';
+import { clampWidgetBounds, dockWidgetBounds, hideWidgetBounds, resolveDockEdge, resizeWidgetForOrientation, resolveSavedVerticalWidgetSize } from './widget-docking';
 import type { DockEdge } from './widget-docking';
 import { calculateWidgetDetailLayout } from './widget-detail-window';
 import { isFullscreenOnWidgetDisplay } from './fullscreen-detection';
@@ -56,7 +56,6 @@ let widgetDockEdge: DockEdge | null = null;
 let widgetRestoreBounds: { x: number; y: number; width: number; height: number } | null = null;
 let widgetRestoreMinSize: [number, number] | null = null;
 let widgetEdgeHidden = false;
-let widgetVerticalContentMinHeight = 420;
 let widgetResizeSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let widgetFullscreenMonitor: ChildProcess | null = null;
 let widgetFullscreenActive = false;
@@ -1653,30 +1652,15 @@ function applyWidgetContentMinimumHeight(rawHeight: unknown): number | false {
   if (!win || win.isDestroyed() || currentSettings.orientation !== 'vertical') return false;
   const measuredHeight = Number(rawHeight);
   if (!Number.isFinite(measuredHeight) || measuredHeight < 1 || measuredHeight > 10_000) return false;
-  const referenceBounds = widgetEdgeHidden && widgetRestoreBounds ? widgetRestoreBounds : win.getBounds();
-  const display = screen.getDisplayMatching(referenceBounds);
-  const minimumHeight = resolveVerticalWidgetMinimumHeight(measuredHeight, display.workArea.height, 420);
-  widgetVerticalContentMinHeight = minimumHeight;
+  // Content scrolls inside the vertical HUD. It must never force the user's
+  // chosen window dimensions to grow or make the native resize range unusable.
+  const minimumHeight = 420;
   if (widgetEdgeHidden) {
     if (widgetRestoreMinSize) widgetRestoreMinSize = [widgetRestoreMinSize[0], minimumHeight];
-    if (widgetRestoreBounds && widgetRestoreBounds.height < minimumHeight) {
-      const y = widgetDockEdge === 'bottom'
-        ? display.workArea.y + display.workArea.height - minimumHeight
-        : widgetRestoreBounds.y;
-      widgetRestoreBounds = clampWidgetBounds({ ...widgetRestoreBounds, y, height: minimumHeight }, display.workArea);
-    }
     return minimumHeight;
   }
-  const bounds = win.getBounds();
   const [minimumWidth] = win.getMinimumSize();
-  win.setMinimumSize(minimumWidth, minimumHeight);
-  if (bounds.height < minimumHeight) {
-    const y = widgetDockEdge === 'bottom'
-      ? display.workArea.y + display.workArea.height - minimumHeight
-      : bounds.y;
-    const nextBounds = clampWidgetBounds({ ...bounds, y, height: minimumHeight }, display.workArea);
-    win.setBounds(nextBounds, false);
-  }
+  win.setMinimumSize(Math.max(280, minimumWidth), minimumHeight);
   return minimumHeight;
 }
 
@@ -1778,9 +1762,7 @@ function buildWidgetContextMenu() {
       if (widgetWindow && !widgetWindow.isDestroyed()) persistWidgetDimensionsNow(widgetWindow);
       saveSettings({ widgetResizeEnabled: item.checked });
       if (widgetWindow && !widgetWindow.isDestroyed() && !widgetEdgeHidden) {
-        const display = screen.getDisplayMatching(widgetWindow.getBounds());
-        const minHeight = resolveVerticalWidgetMinimumHeight(widgetVerticalContentMinHeight, display.workArea.height, 420);
-        widgetWindow.setMinimumSize(280, minHeight);
+        widgetWindow.setMinimumSize(280, 420);
         widgetWindow.setResizable(item.checked);
       }
     },
@@ -2185,28 +2167,7 @@ ipcMain.handle('calendar:get-schedule', (event, rawYear: number) => {
 });
 ipcMain.handle('widget:close-calendar', () => closeWidgetCalendar());
 ipcMain.handle('widget:move-to', (_event, position: { x: number; y: number }) => moveWidgetTo(position));
-ipcMain.handle('widget:resize-to', (event, size: { width: number; height: number }) => {
-  const win = widgetWindow;
-  if (!win || win.isDestroyed() || event.sender !== win.webContents || currentSettings.orientation !== 'vertical'
-      || currentSettings.widgetResizeEnabled === false || widgetEdgeHidden) return false;
-  const width = Number(size?.width);
-  const height = Number(size?.height);
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return false;
-  const bounds = win.getBounds();
-  const display = screen.getDisplayMatching(bounds);
-  const area = display.workArea;
-  const maxWidth = Math.max(280, area.x + area.width - bounds.x);
-  const maxHeight = Math.max(420, area.y + area.height - bounds.y);
-  const next = {
-    x: bounds.x,
-    y: bounds.y,
-    width: Math.max(280, Math.min(Math.round(width), maxWidth)),
-    height: Math.max(420, Math.min(Math.round(height), maxHeight)),
-  };
-  win.setBounds(next, false);
-  scheduleWidgetDimensionPersistence(win);
-  return { width: next.width, height: next.height };
-});
+
 ipcMain.handle('widget:snap-edge', () => snapWidgetToEdge());
 ipcMain.handle('widget:hide-edge', () => hideWidgetToEdge());
 ipcMain.handle('widget:reveal-edge', () => revealWidgetFromEdge());
