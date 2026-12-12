@@ -78,7 +78,6 @@ const api = {
   },
   closeWidgetCalendar: () => ipcRenderer.invoke('widget:close-calendar'),
   moveWidgetTo: (position: { x: number; y: number }) => ipcRenderer.invoke('widget:move-to', position),
-  resizeWidgetTo: (size: { width: number; height: number }) => ipcRenderer.invoke('widget:resize-to', size),
   snapWidgetToEdge: () => ipcRenderer.invoke('widget:snap-edge'),
   hideWidgetToEdge: () => ipcRenderer.invoke('widget:hide-edge'),
   revealWidgetFromEdge: () => ipcRenderer.invoke('widget:reveal-edge'),
