@@ -1,19 +1,20 @@
 # NexusMonitor — 新接手 GPT 请先看这里
 
-**当前源码版本：2.2.16。** 版本是否已发布，以对应 GitHub Actions 结果及 GitHub Release 为准；下方 2.2.13 文件仅作历史交接材料，不应被当作当前版本说明。Windows CI / Release 状态以 GitHub Actions 实际结果为准.
+**当前已正式发布版本：2.2.16。** [Windows CI Run #273 全流程成功](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286)；[GitHub Release v2.2.16](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.16) 已含 Windows 安装包与 SHA-256 sidecar。实机音频、Turing 串口、GUI/DPI 和多屏验收仍需在目标电脑完成。
 
-- 历史交接（2.2.13）：NexusMonitor-2.2.13-HANDOFF-CN.md
-- 历史构建报告（2.2.13）：NexusMonitor-2.2.13-BUILD-REPORT.md
-- 历史 Windows 验收命令：NexusMonitor-2.2.13-Windows-验收命令.txt
-- 历史统一构建入口（2.2.13）：NexusMonitor-2.2.13-BUILD-RELEASE.cjs
+- 当前交接：NexusMonitor-2.2.16-HANDOFF-CN.md
+- 当前构建报告：NexusMonitor-2.2.16-BUILD-REPORT.md
+- 当前 Windows 构建与验收命令：NexusMonitor-2.2.16-Windows-验收命令.txt
+- 当前统一构建入口：NexusMonitor-2.2.16-BUILD-RELEASE.cjs
 - 唯一跨版本日志：NexusMonitor-DEVELOPMENT-LOG-CN.md
+- 历史 2.2.13 资料仍保留在仓库，不作为当前版本状态依据
 - Release 说明规范：[RELEASE-NOTES-GUIDELINES.md](RELEASE-NOTES-GUIDELINES.md)
 - 全部版本的英文 Release 文案源：.github/release-notes.json
 - 自动同步与覆盖校验：scripts/sync-release-notes.cjs
 - 架构与硬性约束：AGENTS.md
 - 版本一致性检查：node scripts/validate-release-version.cjs
 
-## 2.2.13 当前实现目标
+## 2.2.13 历史实现目标（已由后续版本继续维护）
 
 - 垂直 HUD 默认尺寸为 340×900 逻辑像素；没有有效记忆时才用此默认值，并始终受显示器工作区约束。
 - 自动记忆每块显示器上的垂直宽高；优先读取独立尺寸记录，并校验迁移可用的旧位置记录。

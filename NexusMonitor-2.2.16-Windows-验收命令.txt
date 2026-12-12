@@ -1,0 +1,34 @@
+NexusMonitor 2.2.16 Windows 构建与验收命令
+
+在 Windows clone 根目录执行：
+
+npm.cmd ci --include=dev --no-audit --no-fund
+node .\scripts\validate-release-version.cjs
+node .\NexusMonitor-2.2.16-BUILD-RELEASE.cjs --validate-only
+npm.cmd run test:main
+npm.cmd run build:renderer
+npm.cmd run build:wasapi
+dotnet build .\HardwareService\HardwareService.csproj -c Release
+npm.cmd run test:storage
+
+已发布安装包信息：
+版本：2.2.16
+CI：[Run #273](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286)
+Release：[v2.2.16](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.16)
+安装包：https://github.com/xiaobei206/NexusMonitor/releases/download/v2.2.16/NexusMonitor-2.2.16-Setup.exe
+大小：160073045 bytes
+SHA-256：c463763878b047e6b7848c021297a85a1b3f7e7e9c360196d871917be3717ea3
+SHA-256 文件：https://github.com/xiaobei206/NexusMonitor/releases/download/v2.2.16/NexusMonitor-2.2.16-Setup.exe.sha256
+Workflow artifact：https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286/artifacts/16590253352
+注意：安装包未代码签名。Hosted CI 成功不等同于目标 PC 的 GUI、DPI、音频或串口验收。
+
+审计修复后的目标机验收：
+1. 硬件监控连续运行并正常退出，观察进程句柄/内存无持续增长；确认采样和退出并发不会崩溃。
+2. 切换到没有配置凭据的天气供应商时，普通刷新不继续显示其他供应商的旧数据；对正常供应商执行失败的“测试天气”，应保留之前有效快照。
+3. Turing 串口断开/占用时重试后无残留端口；发送非法方向、空 patch 或格式错误的 Base64，不应仅因入参问题断开健康连接；有效 patch 更新正确区域。
+4. 垂直 HUD 先调整至自定义尺寸，再测试靠边自动隐藏/恢复、底边停靠、内容变化、全屏让位和右键缩放锁定；10px 感应条不能覆盖掉保存尺寸，隐藏态不能被 ResizeObserver 或内容最小高度撑开。
+5. 在多显示器、混合 DPI、短屏上逐屏保存不同的垂直 HUD 尺寸，重启和切换横竖方向后检查各自恢复且窗口不越界。
+6. 播放时拖动 EQ 和 ReplayGain、触发睡眠计时结束、切歌/暂停恢复；检查不重复重启正在播放的音频。另行验证 WASAPI 普通与独占模式的真实出声。
+7. 以损坏/超大 ID3 APIC、超过 16MiB 的 WAV、异常 MP4 tag 测试音乐导入；确认失败标签不让音频文件无法导入。
+8. 检查 2020 春节历史日历（延长至 2020-02-02，2020-02-01 不再是补班）、跨年通知区间、异常年份和大于 BMP 的 HTML 数字实体解码。
+9. 右键“打开主界面”应恢复窗口并显示任务栏项；检查日历弹窗/详情窗/USB 副屏不会被全屏让位逻辑误判。

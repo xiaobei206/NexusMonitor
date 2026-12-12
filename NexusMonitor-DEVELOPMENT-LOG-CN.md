@@ -1,3 +1,31 @@
+## 2.2.16 — 全仓库审计修复与正式发布（2026-12-12，Windows CI Run #273 success）
+
+### 目标与范围
+- 根据全仓库静态审计报告修复资源生命周期、天气供应商解析、Turing 串口校验、WASAPI 缓冲区线程安全、HUD 尺寸持久化、音乐播放状态、元数据解析、节假日日期边界和构建契约问题。
+- 保持已有播放/硬件架构边界；P4 Mono UAC Direct v62 的 WASAPI Exclusive 无声问题未在本版本中改动。
+
+### 已实施修复
+- HardwareMonitor：一次性读取管理员标志并释放 WindowsIdentity；在 `Snapshot` 与幂等 `Dispose` 间加锁；释放每个 WMI ManagementObject。NetworkMonitor 同样释放 adapter 对象；StorageMonitor 避免空传感器名称误匹配并使用 TryAdd 防重复 LegacyIndex。
+- TuringDisplayService：锁内更新设备状态；先校验方向、区域尺寸、Base64 与数据长度；非有效载荷不直接使健康串口失效；串口打开失败时释放 SerialPort。
+- WeatherService：WeatherCN Location Key 兼容 object/array、彩云 sunrise/sunset 对象和 QWeather 百分比湿度；并行天气任务失败后清理未消费的 JsonDocument；统一使用中国东八区时间基准与规范化 Host 缓存键。普通刷新缺凭据时清掉已失效来源数据；手动天气测试失败保留先前有效快照。
+- WASAPI：ByteRing 对 Read/Write/Clear/Available 使用同一互斥锁；修正对齐 duration 的四舍五入；Stop 清空缓冲区；Worker 未打开时 Write 返回 0；修正 NOMINMAX 重复定义和 Node 24 spawn 调用。
+- HUD/Renderer：靠边隐藏前保存正常 bounds；隐藏态不向尺寸持久化写入 10px 感应条，不因 ResizeObserver/动态内容下限撑开；内容最小高度保留自适应；设置保存改用增量 patch；右键显示主界面使用 revealMainWindow；补足全屏 own window handles 与日历置顶状态。
+- Music / Metadata / Calendar：播放状态 effect 在 audio.paused 时才发起播放；睡眠定时器使在途播放尝试失效；补全歌词面板/白纸主题；修正 ID3 APIC、ID3v2.4 扩展头、大 WAV 时长、MP4 data atom 边界、2020 春节假期、跨年日期范围、年份校验与安全 HTML code point 解码。
+- 对齐 AppSettings 类型、Renderer/Service 2.2.16 版本、package-lock 与 VERSION，补上 package:portable 的 WASAPI 构建、2.2.16 发布入口和竖向 HUD 测试缺失的括号。
+
+### 最终 Windows CI 证据
+- [Run #273](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286) 全流程 success；发布提交 `6c24feb526b3e4dd29cd368e6e4466ea9f6a750a`。
+- 版本一致性门禁：14/14；Main/Node：280/280，0 失败。
+- Renderer TypeScript/Vite、native WASAPI、官方 PawnIO MCHBAR 资源准备、.NET HardwareService Release 构建、Hardware/Storage 测试均成功；Hardware/Storage 日志记录 107 条 PASS 断言。
+- NSIS 安装包成功；SHA-256 sidecar 成功；Release 创建和 Release 文案同步成功；workflow artifact 上传成功。
+- 安装包 `NexusMonitor-2.2.16-Setup.exe`，160073045 bytes；SHA-256 `c463763878b047e6b7848c021297a85a1b3f7e7e9c360196d871917be3717ea3`。
+- [正式 Release](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.16)；[Windows CI](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286)；[artifact ZIP](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286/artifacts/16590253352)。
+
+### 剩余验收边界
+- Hosted CI 不能代替真实 Windows 电脑上的音频输出、USB/Turing 串口设备、DPI/多屏 GUI、边缘自动隐藏还原、第三方天气凭据与配额验收。
+- P4 Mono UAC Direct v62 在 WASAPI Exclusive 仍存在已知无声问题；普通模式可用，此项没有因本次编译通过而被视为修复。
+
+
 ## 2.2.15（竖向 HUD 按内容自动锁定最小高度；已正式发布，Windows CI Run #45931132667 success）
 
 ### 用户反馈与目标

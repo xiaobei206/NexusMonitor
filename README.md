@@ -2,7 +2,7 @@
 
 > **新对话 / 新开发者接手：先读 [START-HERE-NEXT-GPT.md](START-HERE-NEXT-GPT.md) 和根目录 [AGENTS.md](AGENTS.md)。** 入口文档列出阅读顺序、源码目录地图、验证命令与硬件验收边界。
 
-This source tree targets 2.2.16. Publication status must be confirmed from the corresponding GitHub Actions run and GitHub Release; a version bump alone is not evidence of release.
+Version 2.2.16 is published. [Windows CI Run #273](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286) completed successfully and the [v2.2.16 Release](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.16) includes the installer and SHA-256 sidecar. Hosted CI is not a substitute for target-PC audio, serial, GUI/DPI and multi-monitor acceptance.
 
 A Windows desktop hardware HUD rebuilt with Electron + React + TypeScript. The front-end is separate from a local .NET 10 hardware host.
 
