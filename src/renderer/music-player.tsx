@@ -487,18 +487,21 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
     onWasapiStatus?.({ state: 'opening', message: '正在协商 WASAPI 独占 PCM 格式…', bitPerfect: false });
     exclusiveOpenedAtRef.current = Date.now();
     const open = async () => {
-      const context = await ensureAudioGraph() as SinkableAudioContext;
+      const context = await ensureAudioGraph();
       // The shared Web Audio output must release this exact endpoint before WASAPI
       // opens it in exclusive mode. Keep the AudioWorklet graph and clock running,
       // but route AudioContext output to Chromium's hardware-free sink.
-      if (typeof context.setSinkId !== 'function') {
+      const sinkContext = context as unknown as {
+        setSinkId?: (sink: string | { type: 'none' }) => Promise<void>;
+        sinkId?: unknown;
+      };
+      if (typeof sinkContext.setSinkId !== 'function') {
         throw new Error('当前 Electron Chromium 不支持 AudioContext.setSinkId({ type: \'none\' })，无法安全释放共享声卡；已取消独占切换。');
       }
-      const currentSink = context.sinkId;
-      const alreadySilent = currentSink != null && typeof currentSink === 'object' && currentSink.type === 'none';
-      if (!alreadySilent) await context.setSinkId({ type: 'none' });
-      const silentSink = context.sinkId;
-      if (!silentSink || typeof silentSink !== 'object' || silentSink.type !== 'none') {
+      const isSilentSink = (sink: unknown) => Boolean(sink && typeof sink === 'object'
+        && 'type' in sink && (sink as { type?: unknown }).type === 'none');
+      if (!isSilentSink(sinkContext.sinkId)) await sinkContext.setSinkId({ type: 'none' });
+      if (!isSilentSink(sinkContext.sinkId)) {
         throw new Error('Web Audio 未能确认切换到无硬件输出模式；已取消独占切换。');
       }
       if (context.state === 'suspended') await context.resume();
@@ -753,11 +756,7 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
 type MediaDevicesWithOutputPicker = MediaDevices & {
   selectAudioOutput?: (options?: { deviceId?: string }) => Promise<MediaDeviceInfo>;
 };
-type AudioSinkSelection = string | { type: 'none' };
-type SinkableAudioContext = AudioContext & {
-  setSinkId?: (deviceId: AudioSinkSelection) => Promise<void>;
-  sinkId?: string | { type: 'none' };
-};
+type SinkableAudioContext = AudioContext & { setSinkId?: (deviceId: string) => Promise<void>; sinkId?: string };
 
 function MusicOutputDevicePicker({ settings, updateSettings, status }: {
   settings: AppSettings;
