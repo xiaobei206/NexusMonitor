@@ -1,0 +1,26 @@
+NexusMonitor 2.2.18 — Windows 本机验收命令
+==============================================
+
+1. 检查下载的安装包 SHA-256（PowerShell）
+Get-FileHash .\NexusMonitor-2.2.18-Setup.exe -Algorithm SHA256
+
+预期 SHA-256：
+fcea349c8ee15c4e63c757a0cf6eb0d1daea2be29e856528b89be7040977d56f
+
+2. 进入项目源码目录，运行编译和自动化回归（可选）
+npm.cmd ci --include=dev --no-audit --no-fund
+npm.cmd run test:main
+npm.cmd run build:renderer
+npm.cmd run build:wasapi
+dotnet build .\HardwareService\HardwareService.csproj -c Release
+npm.cmd run test:storage
+
+3. P4 Mono UAC Direct v62 实机验收
+- 打开 Windows 声音设置 -> 更多声音设置 -> 播放 -> P4 Mono UAC Direct v62 -> 属性 -> 高级。
+- 确认“允许应用程序独占控制该设备”勾选。
+- 在 NexusMonitor 播放本地歌曲，启用 WASAPI Exclusive。
+- 确认状态由“正在打开”进入“独占 PCM 输出流已确认”，并且 P4 实际有声音。
+- 检查 acceptedBytes、framesRendered、underruns。仅“端点打开”不代表音频实际写出。
+- 测试暂停/恢复、切歌、关闭独占，以及故障时普通共享模式恢复。
+
+注意：CI 不包含真实扬声器输出验证。若仍无声，请保留诊断输出和设备信息，以便继续定位。
