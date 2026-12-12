@@ -2185,6 +2185,28 @@ ipcMain.handle('calendar:get-schedule', (event, rawYear: number) => {
 });
 ipcMain.handle('widget:close-calendar', () => closeWidgetCalendar());
 ipcMain.handle('widget:move-to', (_event, position: { x: number; y: number }) => moveWidgetTo(position));
+ipcMain.handle('widget:resize-to', (event, size: { width: number; height: number }) => {
+  const win = widgetWindow;
+  if (!win || win.isDestroyed() || event.sender !== win.webContents || currentSettings.orientation !== 'vertical'
+      || currentSettings.widgetResizeEnabled === false || widgetEdgeHidden) return false;
+  const width = Number(size?.width);
+  const height = Number(size?.height);
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return false;
+  const bounds = win.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  const area = display.workArea;
+  const maxWidth = Math.max(280, area.x + area.width - bounds.x);
+  const maxHeight = Math.max(420, area.y + area.height - bounds.y);
+  const next = {
+    x: bounds.x,
+    y: bounds.y,
+    width: Math.max(280, Math.min(Math.round(width), maxWidth)),
+    height: Math.max(420, Math.min(Math.round(height), maxHeight)),
+  };
+  win.setBounds(next, false);
+  scheduleWidgetDimensionPersistence(win);
+  return { width: next.width, height: next.height };
+});
 ipcMain.handle('widget:snap-edge', () => snapWidgetToEdge());
 ipcMain.handle('widget:hide-edge', () => hideWidgetToEdge());
 ipcMain.handle('widget:reveal-edge', () => revealWidgetFromEdge());
