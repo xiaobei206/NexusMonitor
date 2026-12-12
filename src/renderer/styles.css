@@ -826,3 +826,12 @@ body{font-size:var(--text-body);line-height:1.5}
 
 /* The vertical HUD is natively resizable; make the content column follow saved window width. */
 .widget-shell.vertical .widget-bar{width:100%;min-width:0;flex:1 1 auto}
+
+
+/* Explicit panel aliases keep shared music surfaces readable across themes. */
+.app-shell{--panel:var(--surface);--panel2:var(--surface2);--surface-soft:rgba(255,255,255,.045)}
+.theme-paper{--panel:#fff;--panel2:#f5f7f9;--surface-soft:#eef3f8}
+.theme-titanium{--panel:#202428;--panel2:#292e33;--surface-soft:rgba(255,255,255,.045)}
+.theme-portrait{--panel:#201c27;--panel2:#2a2332;--surface-soft:rgba(255,255,255,.055)}
+.widget-shell{--surface-soft:rgba(255,255,255,.06)}
+.widget-shell.paper{--surface-soft:#25364a0a}

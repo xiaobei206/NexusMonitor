@@ -40,7 +40,7 @@ export interface AppSettings {
   opacity: number; refreshMs: number; selectedNetworks: string[]; selectedDisks: string[];
   visibleMetrics: string[]; metricOrder: string[]; backgroundDataUrl: string | null;
   turingEnabled: boolean; turingPort: string; turingOrientation: 100 | 101 | 102 | 103; turingOrientationVersion?: number; turingBrightness: number; turingTheme: ThemeId;
-  weatherLocation: 'suzhou' | 'wujiang'; weatherSource?: WeatherSourceId; weatherApiKeyConfigured?: Record<string, boolean>; turingDiskId?: string; turingNetworkId?: string;
+  weatherLocation: 'suzhou' | 'wujiang'; weatherSource?: WeatherSourceId; weatherApiKeyConfigured?: Record<string, boolean>; qweatherConfig?: { developerId: string; projectId: string; credentialId: string; apiHost: string }; turingDiskId?: string; turingNetworkId?: string;
   turingDisplayMode?: 'monitor' | 'wallpaper' | 'weather-clock'; turingWallpaperMode?: 'single' | 'slideshow';
   turingAutoBrightnessEnabled?: boolean; turingDayBrightness?: number; turingNightBrightness?: number; turingDayStart?: string; turingNightStart?: string;
   musicOutputDeviceId?: string; musicOutputDeviceLabel?: string; musicEqBands?: number[]; musicReplayGainEnabled?: boolean; musicReplayGainMode?: 'track' | 'album'; musicWasapiEnabled?: boolean; musicWasapiDeviceId?: string; musicWasapiDeviceLabel?: string;
@@ -48,7 +48,7 @@ export interface AppSettings {
   turingWallpaperFile?: string; turingWallpaperDirectory?: string;
   turingWallpaperFit?: 'contain' | 'cover' | 'stretch'; turingWallpaperIntervalSeconds?: 30 | 60 | 90 | 120;
   shortcuts: ShortcutItem[]; compactMode: boolean;
-  widgetVisibleMetrics?: string[]; widgetSensorIds?: string[]; widgetAlwaysOnTop?: boolean; widgetPinned?: boolean; widgetAutoHide?: boolean; widgetSmartFullscreen?: boolean; widgetLastDisplayId?: number; widgetDisplayPositions?: Record<string, { x: number; y: number; width?: number; height?: number; dockEdge: 'left' | 'right' | 'top' | 'bottom' | null }>;  thresholds: { loadWarning: number; loadCritical: number; tempWarning: number; tempCritical: number }; launchAtLogin?: boolean; minimizeToTray?: boolean;
+  widgetVisibleMetrics?: string[]; widgetSensorIds?: string[]; widgetAlwaysOnTop?: boolean; widgetPinned?: boolean; widgetAutoHide?: boolean; widgetSmartFullscreen?: boolean; widgetResizeEnabled?: boolean; widgetVerticalDisplaySizes?: Record<string, { width: number; height: number }>; widgetLastDisplayId?: number; widgetDisplayPositions?: Record<string, { x: number; y: number; width?: number; height?: number; dockEdge: 'left' | 'right' | 'top' | 'bottom' | null }>;  thresholds: { loadWarning: number; loadCritical: number; tempWarning: number; tempCritical: number }; launchAtLogin?: boolean; minimizeToTray?: boolean;
 }
 export interface TuringStatus {
   connected: boolean; port: string | null; deviceFound: boolean; message: string; orientation: number; brightness: number;

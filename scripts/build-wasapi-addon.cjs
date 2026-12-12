@@ -10,14 +10,13 @@ if (process.platform !== 'win32') {
 const root = process.cwd();
 const addonDir = join(root, 'native', 'wasapi-output');
 const builtAddon = join(addonDir, 'build', 'Release', 'nexus_wasapi.node');
-const command = 'npx.cmd';
-const args = ['--yes', 'node-gyp@13.1.0', 'rebuild'];
+const comspec = process.env.ComSpec || 'cmd.exe';
 
 console.log('[wasapi] building Windows N-API 8 addon with node-gyp 13.1.0');
-const result = spawnSync(command, args, {
+const result = spawnSync(comspec, ['/d', '/s', '/c', 'npx.cmd --yes node-gyp@13.1.0 rebuild'], {
   cwd: addonDir,
   stdio: 'inherit',
-  shell: true,
+  shell: false,
   windowsHide: true,
 });
 if (result.error) throw result.error;
