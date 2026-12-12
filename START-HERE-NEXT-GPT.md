@@ -14,13 +14,20 @@
 - 架构与硬性约束：AGENTS.md
 - 版本一致性检查：node scripts/validate-release-version.cjs
 
+## 当前版本 2.2.18 — WASAPI Exclusive 修复
+
+- 2.2.18 已正式发布；安装包构建证据以 Windows CI Run #293 为准，SHA-256 与实机验收步骤见当前 HANDOFF / BUILD-REPORT。
+- 修复前的 P4 Mono UAC Direct v62 无声问题已进入代码修复：AudioContext 在 native Exclusive Open 前转到 Chromium `{ type: 'none' }` sink；异步 Open 成功通过 `exclusiveSessionId` 激活播放同步和 watchdog；native event-driven stream 实施 Start 前整块预填、Stop 后 Reset、每事件完整 buffer 写入。
+- WASAPI 路径仍是 Renderer Float32 PCM 到 native WASAPI，不是 bit-perfect。CI 只证明构建和自动化测试；P4 实际可听输出、PCM 计数和暂停/恢复仍待目标 Windows 电脑确认。
+- 发布后主分支 Run #300 再次通过代码/构建/测试及 Release 文案同步；因 v2.2.18 Release 已存在，该次运行按工作流设计跳过安装包重建与重复发布。
+
 ## 2.2.13 历史实现目标（已由后续版本继续维护）
 
 - 垂直 HUD 默认尺寸为 340×900 逻辑像素；没有有效记忆时才用此默认值，并始终受显示器工作区约束。
 - 自动记忆每块显示器上的垂直宽高；优先读取独立尺寸记录，并校验迁移可用的旧位置记录。
 - 右键「允许调整窗口大小」默认勾选。取消勾选会禁用原生拉伸并持久保存锁定状态；重启后尺寸和勾选状态都应保留。
 - 垂直 HUD 最小可调尺寸为 280×420；横向 HUD 保持原有布局。横竖切换时单独保存、恢复纵向尺寸。
-- 原有卡片自然高度、短屏预报折叠、滚动、吸附、自动隐藏和独立详情窗继续保留。
+- 原有卡片自然高度、短屏内部滚动（未来三天天气仍可滚动查看）、吸附、自动隐藏和独立详情窗继续保留。
 - 2.2.13 的 Windows CI / Release 状态以版本化构建报告及实际 Actions 结果为准；目标 PC 实测另行验收。
 
 ## 项目通用约束
@@ -71,5 +78,5 @@
 - 2.2.6 已加入 QWeather V1、华风爱科、彩云天气适配和 AQI 分类规范，保留 Open-Meteo、WeatherAPI、OpenWeather。
 - 当前垂直 HUD 默认 340×900，自动记忆每显示器尺寸；右键「允许调整窗口大小」可随时锁定/解锁。横竖切换时单独恢复垂直尺寸。
 - 音乐服务是唯一 main Renderer 音乐引擎；USB 视频使用独立 HTML video 音频链路。视频模式不显示音乐迷你播放器，但允许两路音源同时播放。
-- P4 Mono UAC Direct v62 的 WASAPI Exclusive 无声问题是独立的历史目标机问题，本轮未改 native backend。
+- P4 Mono UAC Direct v62 的早期 WASAPI Exclusive 无声反馈已在 2.2.18 进行 Renderer / native 修复；不得再写成“未改 native backend”。实机可听输出尚未得到本轮记录确认，仍须目标机验收。
 - 用户项目习惯：直接在 main 开发；所有正式行为版本号递增；版本元数据同步；保留唯一累计开发日志；构建报告、交接文件都含产品名及版本号。Windows PowerShell 使用 npm.cmd / npx.cmd。
