@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'src/renderer/App.tsx'), 'utf8');
 const main = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'src/renderer/styles.css'), 'utf8');
+const preload = fs.readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
 const docking = fs.readFileSync(path.join(root, 'src/main/widget-docking.ts'), 'utf8');
 
 test('vertical HUD uses a dedicated icon-led information layout with weekday and richer weather', () => {
