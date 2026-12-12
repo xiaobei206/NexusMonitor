@@ -37,6 +37,7 @@ test('vertical HUD right-click menu controls persistent resizing and size lockin
   assert.match(main, /widgetWindow\.setResizable\(item\.checked\)/);
   assert.match(main, /persistWidgetDimensionsNow\(thisWidget\)/);
   assert.match(css, /\.widget-shell\.vertical \.widget-bar\{width:100%;min-width:0;flex:1 1 auto\}/);
+});
 
 test('vertical HUD sections keep natural height and hide the complete optional daily forecast on shorter screens', () => {
   assert.match(css, /\.widget-shell\.vertical \.widget-bar > \.widget-vertical-row,[\s\S]*?flex: 0 0 auto;/);
@@ -75,7 +76,6 @@ test('vertical HUD exposes a dedicated calendar launcher without changing the ho
   assert.match(main, /widget:open-calendar/);
   assert.match(main, /currentSettings\.orientation !== 'vertical'/);
   assert.match(app, /: <>\s*<div className="widget-brand">/);
-});
 });
 
 test('vertical HUD native minimum height tracks natural visible content and horizontal HUD is unaffected', () => {
