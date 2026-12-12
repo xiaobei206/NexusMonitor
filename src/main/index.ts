@@ -56,6 +56,7 @@ let widgetDockEdge: DockEdge | null = null;
 let widgetRestoreBounds: { x: number; y: number; width: number; height: number } | null = null;
 let widgetRestoreMinSize: [number, number] | null = null;
 let widgetEdgeHidden = false;
+let widgetVerticalContentMinHeight = 420;
 let widgetResizeSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let widgetFullscreenMonitor: ChildProcess | null = null;
 let widgetFullscreenActive = false;
@@ -695,9 +696,10 @@ function nativeWindowHandle(win: BrowserWindow | null): string | null {
 }
 
 function applyWidgetZOrder() {
-  if (!widgetWindow || widgetWindow.isDestroyed()) return;
-  widgetWindow.setAlwaysOnTop(!widgetFullscreenActive && widgetAlwaysOnTopEnabled());
-  if (widgetDetailWindow && !widgetDetailWindow.isDestroyed()) widgetDetailWindow.setAlwaysOnTop(!widgetFullscreenActive && widgetAlwaysOnTopEnabled());
+  const top = !widgetFullscreenActive && widgetAlwaysOnTopEnabled();
+  if (widgetWindow && !widgetWindow.isDestroyed()) widgetWindow.setAlwaysOnTop(top);
+  if (widgetDetailWindow && !widgetDetailWindow.isDestroyed()) widgetDetailWindow.setAlwaysOnTop(top);
+  if (widgetCalendarWindow && !widgetCalendarWindow.isDestroyed()) widgetCalendarWindow.setAlwaysOnTop(top);
 }
 
 function stopWidgetFullscreenMonitor() {
@@ -736,7 +738,7 @@ function startWidgetFullscreenMonitor() {
           widgetMonitor: { left: n('widgetMonitorLeft'), top: n('widgetMonitorTop'), right: n('widgetMonitorRight'), bottom: n('widgetMonitorBottom') },
         };
         if (Object.values(sample.rect).some(value => !Number.isFinite(value)) || Object.values(sample.monitor).some(value => !Number.isFinite(value)) || Object.values(sample.widgetMonitor).some(value => !Number.isFinite(value))) return;
-        const ownHandles = [nativeWindowHandle(widgetWindow), nativeWindowHandle(mainWindow)].filter((value): value is string => Boolean(value));
+        const ownHandles = [nativeWindowHandle(widgetWindow), nativeWindowHandle(widgetDetailWindow), nativeWindowHandle(widgetCalendarWindow), nativeWindowHandle(usbDisplayWindow), nativeWindowHandle(mainWindow)].filter((value): value is string => Boolean(value));
         const active = isFullscreenOnWidgetDisplay(sample, ownHandles);
         if (active !== widgetFullscreenActive) {
           widgetFullscreenActive = active;
@@ -920,14 +922,27 @@ function getPublicSettings() {
   };
 }
 
-function saveSettings(next: Record<string, unknown>) {
-  const previous = { ...currentSettings };
-  // Flush the portrait size before changing orientation, or a late timer can
-  // otherwise record the portrait dimensions as a horizontal window size.
-  if (previous.orientation === 'vertical' && next.orientation !== undefined && next.orientation !== previous.orientation && widgetWindow && !widgetWindow.isDestroyed()) {
-    persistWidgetDimensionsNow(widgetWindow);
+const RENDERER_FORBIDDEN_SETTING_KEYS = new Set([
+  'weatherApiKeyConfigured',
+  'weatherApiKeysEncrypted',
+  'weatherApiSecretsEncrypted',
+  'qweatherPrivateKeyEncrypted',
+]);
+
+function saveSettings(next: Record<string, unknown>, fromRenderer = false) {
+  const sanitized: Record<string, unknown> = { ...next };
+  if (fromRenderer) {
+    for (const key of RENDERER_FORBIDDEN_SETTING_KEYS) delete sanitized[key];
   }
-  currentSettings = { ...currentSettings, ...next };
+  const previous = { ...currentSettings };
+  if (previous.orientation === 'vertical' && sanitized.orientation !== undefined && sanitized.orientation !== previous.orientation && widgetWindow && !widgetWindow.isDestroyed()) {
+    persistWidgetDimensionsNow(widgetWindow);
+    delete sanitized.widgetLastDisplayId;
+    delete sanitized.widgetDisplayPositions;
+    delete sanitized.widgetVerticalDisplaySizes;
+  }
+  currentSettings = { ...currentSettings, ...sanitized };
+  if (previous.orientation !== currentSettings.orientation) widgetVerticalContentMinHeight = 420;
   if (previous.usbDisplayMode !== currentSettings.usbDisplayMode && currentSettings.usbDisplayMode === 'music-only') {
     usbDisplayRestorePending = false;
     closeUsbDisplayWindow();
@@ -1266,7 +1281,7 @@ async function pollSnapshot() {
   const result = await getSnapshotResult();
   if (result.snapshot && !result.error) sendToWindows('telemetry:update', result.snapshot);
 }
-async function refreshWeather(forceRefresh = false) {
+async function refreshWeather(forceRefresh = false): Promise<{ ok: boolean; source?: string }> {
   const district = currentSettings.weatherLocation === 'wujiang' ? 'wujiang' : 'suzhou';
   const source = typeof currentSettings.weatherSource === 'string' && WEATHER_SOURCES.has(currentSettings.weatherSource)
     ? currentSettings.weatherSource : 'open-meteo';
@@ -1277,12 +1292,11 @@ async function refreshWeather(forceRefresh = false) {
     ? !apiKey || !apiHost
     : source === 'caiyun' ? !apiKey || !apiSecret : source !== 'open-meteo' && !apiKey;
   if (credentialsMissing) {
-    lastWeather = null;
     logThrottled('weather:key-missing', 'Weather source ' + source + ' requires credentials; configure them in Settings', 60_000);
-    sendToWindows('weather:update', null);
-    return;
+    if (!forceRefresh) sendToWindows('weather:update', lastWeather);
+    return { ok: false };
   }
-  const result = await api('/api/weather', {
+  const result = await api<{ source?: string }>('/api/weather', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ location: district, source, apiKey, apiSecret, apiHost, forceRefresh }),
   });
@@ -1290,13 +1304,15 @@ async function refreshWeather(forceRefresh = false) {
     lastWeather = result;
     if (weatherRetryTimer) { clearTimeout(weatherRetryTimer); weatherRetryTimer = null; }
     logThrottled('weather:success', 'Weather updated for ' + district + ' using ' + source, 15 * 60 * 1000);
-  } else {
-    logThrottled('weather:unavailable', 'Weather API returned no data for ' + district + ' using ' + source + '; retaining last valid data and retrying', 30_000);
-    if (!lastWeather && !weatherRetryTimer && !quitting) {
-      weatherRetryTimer = setTimeout(() => { weatherRetryTimer = null; void refreshWeather(); }, 45_000);
-    }
+    sendToWindows('weather:update', lastWeather);
+    return { ok: true, source: result.source ?? '' };
   }
-  sendToWindows('weather:update', lastWeather);
+  logThrottled('weather:unavailable', 'Weather API returned no data for ' + district + ' using ' + source + '; retaining last valid data and retrying', 30_000);
+  if (!lastWeather && !weatherRetryTimer && !quitting) {
+    weatherRetryTimer = setTimeout(() => { weatherRetryTimer = null; void refreshWeather(); }, 45_000);
+  }
+  if (!forceRefresh) sendToWindows('weather:update', lastWeather);
+  return { ok: false };
 }
 
 function pluginDirectory() {
@@ -1632,15 +1648,23 @@ function applyWidgetContentMinimumHeight(rawHeight: unknown): number | false {
   if (!win || win.isDestroyed() || currentSettings.orientation !== 'vertical') return false;
   const measuredHeight = Number(rawHeight);
   if (!Number.isFinite(measuredHeight) || measuredHeight < 1 || measuredHeight > 10_000) return false;
-
-  const bounds = win.getBounds();
-  const display = screen.getDisplayMatching(bounds);
+  const referenceBounds = widgetEdgeHidden && widgetRestoreBounds ? widgetRestoreBounds : win.getBounds();
+  const display = screen.getDisplayMatching(referenceBounds);
   const minimumHeight = resolveVerticalWidgetMinimumHeight(measuredHeight, display.workArea.height, 420);
+  widgetVerticalContentMinHeight = minimumHeight;
+  if (widgetEdgeHidden) {
+    if (widgetRestoreMinSize) widgetRestoreMinSize = [widgetRestoreMinSize[0], minimumHeight];
+    if (widgetRestoreBounds && widgetRestoreBounds.height < minimumHeight) {
+      const y = widgetDockEdge === 'bottom'
+        ? display.workArea.y + display.workArea.height - minimumHeight
+        : widgetRestoreBounds.y;
+      widgetRestoreBounds = clampWidgetBounds({ ...widgetRestoreBounds, y, height: minimumHeight }, display.workArea);
+    }
+    return minimumHeight;
+  }
+  const bounds = win.getBounds();
   const [minimumWidth] = win.getMinimumSize();
   win.setMinimumSize(minimumWidth, minimumHeight);
-
-  // If weather or a visible metric grows after startup, restore enough height
-  // immediately rather than leaving a scrollbar inside the vertical HUD.
   if (bounds.height < minimumHeight) {
     const y = widgetDockEdge === 'bottom'
       ? display.workArea.y + display.workArea.height - minimumHeight
@@ -1653,8 +1677,9 @@ function applyWidgetContentMinimumHeight(rawHeight: unknown): number | false {
 
 function persistWidgetDimensionsNow(win: BrowserWindow) {
   if (widgetResizeSaveTimer) { clearTimeout(widgetResizeSaveTimer); widgetResizeSaveTimer = null; }
-  if (widgetWindow !== win || win.isDestroyed() || currentSettings.orientation !== 'vertical') return;
+  if (widgetWindow !== win || win.isDestroyed() || currentSettings.orientation !== 'vertical' || widgetEdgeHidden) return;
   const bounds = win.getBounds();
+  if (bounds.width < 280 || bounds.height < 420) return;
   const display = screen.getDisplayMatching(bounds);
   const rawPositions = currentSettings.widgetDisplayPositions;
   const positions = rawPositions && typeof rawPositions === 'object' && !Array.isArray(rawPositions) ? rawPositions as Record<string, unknown> : {};
@@ -1673,6 +1698,7 @@ function persistWidgetDimensionsNow(win: BrowserWindow) {
 }
 
 function scheduleWidgetDimensionPersistence(win: BrowserWindow) {
+  if (widgetEdgeHidden) return;
   if (widgetResizeSaveTimer) clearTimeout(widgetResizeSaveTimer);
   widgetResizeSaveTimer = setTimeout(() => {
     widgetResizeSaveTimer = null;
@@ -1709,6 +1735,7 @@ function snapWidgetToEdge() {
 function hideWidgetToEdge() {
   if (!widgetWindow || widgetWindow.isDestroyed() || !widgetWindow.isVisible() || currentSettings.widgetAutoHide !== true || !widgetDockEdge) return false;
   if (widgetEdgeHidden) return true;
+  if (widgetResizeSaveTimer) { clearTimeout(widgetResizeSaveTimer); widgetResizeSaveTimer = null; }
   const bounds = widgetWindow.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
   widgetRestoreBounds = bounds;
@@ -1717,9 +1744,9 @@ function hideWidgetToEdge() {
   const [minimumWidth, minimumHeight] = widgetWindow.getMinimumSize();
   widgetRestoreMinSize = [minimumWidth, minimumHeight];
   const hiddenBounds = hideWidgetBounds(bounds, area, widgetDockEdge, 10);
+  widgetEdgeHidden = true;
   widgetWindow.setMinimumSize(hiddenBounds.width, hiddenBounds.height);
   widgetWindow.setBounds(hiddenBounds, false);
-  widgetEdgeHidden = true;
   publishWidgetEdgeState();
   return true;
 }
@@ -1743,8 +1770,10 @@ function buildWidgetContextMenu() {
     click: item => {
       if (widgetWindow && !widgetWindow.isDestroyed()) persistWidgetDimensionsNow(widgetWindow);
       saveSettings({ widgetResizeEnabled: item.checked });
-      if (widgetWindow && !widgetWindow.isDestroyed()) {
-        widgetWindow.setMinimumSize(280, 420);
+      if (widgetWindow && !widgetWindow.isDestroyed() && !widgetEdgeHidden) {
+        const display = screen.getDisplayMatching(widgetWindow.getBounds());
+        const minHeight = resolveVerticalWidgetMinimumHeight(widgetVerticalContentMinHeight, display.workArea.height, 420);
+        widgetWindow.setMinimumSize(280, minHeight);
         widgetWindow.setResizable(item.checked);
       }
     },
@@ -1756,7 +1785,7 @@ function buildWidgetContextMenu() {
     { label: '靠边自动隐藏', type: 'checkbox', checked: currentSettings.widgetAutoHide === true, click: item => { saveSettings({ widgetAutoHide: item.checked }); } },
     { label: '全屏时自动让位', type: 'checkbox', checked: currentSettings.widgetSmartFullscreen !== false, click: item => { saveSettings({ widgetSmartFullscreen: item.checked }); } },
     { type: 'separator' },
-    { label: '打开主界面', click: () => { if (!mainWindow || mainWindow.isDestroyed()) createMainWindow(); mainWindow?.show(); mainWindow?.focus(); } },
+    { label: '打开主界面', click: () => revealMainWindow() },
     { type: 'separator' },
     { label: '退出 NexusMonitor', click: () => { quitting = true; app.quit(); } },
   ];
@@ -2070,12 +2099,13 @@ ipcMain.handle('app:qweather-status', () => getQWeatherStatus());
 ipcMain.handle('app:qweather-generate-keypair', () => generateQWeatherKeyPair());
 ipcMain.handle('app:qweather-save-config', (_event, payload: Partial<QWeatherConfig>) => saveQWeatherConfig(payload ?? {}));
 ipcMain.handle('app:weather-test', async () => {
-  lastWeather = null;
-  await refreshWeather(true);
-  return lastWeather ? { ok: true, source: (lastWeather as { source?: string }).source ?? '' } : { ok: false, message: '天气请求失败；请检查 API 凭据、Host 和服务商权限' };
+  const tested = await refreshWeather(true);
+  return tested.ok
+    ? { ok: true, source: tested.source ?? '' }
+    : { ok: false, message: '天气请求失败；请检查 API 凭据、Host 和服务商权限' };
 });
 ipcMain.handle('app:copy-text', (_event, value: string) => { clipboard.writeText(String(value ?? '')); return true; });
-ipcMain.handle('app:save-settings', (_event, settings: Record<string, unknown>) => saveSettings(settings));
+ipcMain.handle('app:save-settings', (_event, settings: Record<string, unknown>) => saveSettings(settings && typeof settings === 'object' ? settings : {}, true));
 ipcMain.handle('app:get-snapshot', async () => (await getSnapshotResult()).snapshot);
 ipcMain.handle('app:get-snapshot-result', () => getSnapshotResult());
 ipcMain.handle('app:get-devices', () => api('/api/devices'));

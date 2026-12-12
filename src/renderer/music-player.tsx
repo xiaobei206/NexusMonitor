@@ -463,7 +463,6 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
   useEffect(() => {
     let cancelled = false;
     const trackId = state?.currentTrackId;
-    const tap = pcmTapRef.current;
     const disable = async () => {
       await restoreSharedAudioOutput();
       if (!cancelled) {
@@ -523,6 +522,8 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
     return () => {
       cancelled = true;
       exclusiveActiveRef.current = false;
+      exclusiveMutedRef.current = false;
+      exclusiveOpenedAtRef.current = 0;
       pcmTapRef.current?.port.postMessage({ type: 'exclusive', enabled: false });
       void window.nexus.closeMusicWasapi().catch(() => undefined);
     };
@@ -599,6 +600,8 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
     if (!sleepTimerEndsAt) return;
     let completed = false;
     const timer = window.setTimeout(() => {
+      playbackAttemptIdRef.current += 1;
+      playbackStartPendingRef.current = false;
       const audio = audioRef.current;
       if (audio) {
         audio.pause();
@@ -704,7 +707,7 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
       const startPlayback = async () => {
         try {
           if ((bands.some(value => value !== 0) || hasReplayGain || exclusiveEnabled) && !audioContextRef.current) await ensureAudioGraph();
-          await playAudioSafely(audio);
+          if (audio.paused) await playAudioSafely(audio);
         } catch (error) {
           window.nexus.reportMusicRuntime({ error: true, playing: false, errorMessage: error instanceof Error ? `播放启动失败：${error.message}` : '播放启动失败' });
         }

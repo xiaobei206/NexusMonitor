@@ -218,6 +218,8 @@ function WidgetView({ snapshot, settings, history, weather, detailOnly = false, 
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const edgeHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dockState, setDockState] = useState<{edge: 'left'|'right'|'top'|'bottom'|null; hidden: boolean}>({ edge: null, hidden: false });
+  const dockHiddenRef = useRef(false);
+  dockHiddenRef.current = dockState.hidden;
   const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const panelTransition = useRef(0);
   const drag = useRef<WidgetDragState>(null);
@@ -377,6 +379,7 @@ function WidgetView({ snapshot, settings, history, weather, detailOnly = false, 
     let lastRequestedHeight = 0;
     const measureAndReport = () => {
       frame = 0;
+      if (dockHiddenRef.current) return;
       const barStyle = window.getComputedStyle(bar);
       const shellStyle = window.getComputedStyle(shell);
       const visibleChildren = Array.from(bar.children).filter(child => {
@@ -705,16 +708,20 @@ function MainApp() {
   }, []);
   const clearMusicSleepTimer = useCallback(() => setMusicSleepTimerEndsAt(null), []);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPatchRef = useRef<Partial<AppSettings>>({});
   const settingsRef = useRef(settings);
   const settingsPromise = useRef<Promise<AppSettings | null> | null>(null);
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setSettings(prev => {
-      const next = {...prev,...patch};
-      if (persistTimer.current) clearTimeout(persistTimer.current);
-      persistTimer.current = setTimeout(() => void window.nexus.saveSettings(next as any), 350);
-      return next;
-    });
-  },[]);
+    setSettings(prev => ({ ...prev, ...patch }));
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = setTimeout(() => {
+      const toSave = pendingPatchRef.current;
+      pendingPatchRef.current = {};
+      persistTimer.current = null;
+      if (Object.keys(toSave).length > 0) void window.nexus.saveSettings(toSave as any);
+    }, 350);
+  }, []);
   const notify = useCallback((message: string) => { setToast(message); window.setTimeout(()=>setToast(''),2600); },[]);
   const applySnapshotResult = useCallback((result: SnapshotResult | null) => {
     if (!result) return;
@@ -1059,7 +1066,7 @@ function TuringPage({settings,updateSettings,snapshot,weather,notify,active,sett
     };
     void autoConnect();
     return()=>{alive=false;};
-  },[settingsLoaded,serviceReady,settings.turingPort,settings.turingOrientation,updateSettings]);
+  },[settingsLoaded,serviceReady,updateSettings]);
   const autoBrightnessLastSent = useRef<number | null>(null);
   useEffect(() => {
     if (settings.turingAutoBrightnessEnabled !== true) { autoBrightnessLastSent.current = null; return; }
@@ -1303,7 +1310,7 @@ function UsbDisplayPage({settings,updateSettings,notify}:any){
       const [found,status]=await Promise.all([window.nexus.getDesktopDisplays(),window.nexus.getUsbDisplayStatus()]);
       setDisplays(Array.isArray(found)?found:[]);setDisplayStatus(status??{open:false,targetDisplayId:null});
     }catch(error){console.warn('USB display discovery failed',error);}
-  },[settings.usbDisplayDisplayId,updateSettings]);
+  },[]);
   useEffect(()=>{void refresh();const timer=window.setInterval(()=>void refresh(),5000);const off=window.nexus.onDesktopDisplaysChanged(()=>void refresh());const statusOff=window.nexus.onUsbDisplayStatusChanged(value=>setDisplayStatus(value));return()=>{window.clearInterval(timer);off();statusOff();};},[refresh]);
   const chooseFile=async(kind:'image'|'video')=>{
     const result=await window.nexus.chooseUsbDisplayMedia(kind);if(!result)return;
