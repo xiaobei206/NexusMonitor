@@ -1,4 +1,4 @@
-## 2.2.18 — WASAPI Exclusive USB 输出修复（2026-12-12，开发中）
+## 2.2.18 — WASAPI Exclusive USB 输出修复（2026-12-12，已正式发布）
 
 ### 用户反馈与根因核对
 - P4 Mono UAC Direct v62 启用 WASAPI Exclusive 后长时间停留在“端点已打开，正在确认 PCM 输出”，扬声器无声；关闭独占后共享模式立即恢复。
@@ -15,7 +15,7 @@
 - 为 silent-sink handoff、session effect 与 native event-driven buffer contract 新增源码回归测试；版本契约统一到 2.2.18。
 
 ### 验收边界
-- 必须通过 Main/Node、Renderer TypeScript/Vite、native WASAPI、PawnIO、.NET HardwareService、Hardware/Storage 全部 Windows CI 门禁。
+- Windows CI Run #293 已通过全部门禁：Main/Node、Renderer TypeScript/Vite、native WASAPI、PawnIO、.NET HardwareService、Hardware/Storage、NSIS、SHA-256、Release 发布、Release 文案同步与 artifact 上传。
 - CI 无法验证目标机真实声音；安装后需在 P4 Mono UAC Direct v62 上验证 Exclusive 音量输出、acceptedBytes、framesRendered、underruns，以及故障时恢复普通共享输出。
 
 ---
