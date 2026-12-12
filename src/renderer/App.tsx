@@ -684,6 +684,558 @@ function WidgetView({ snapshot, settings, history, weather, detailOnly = false, 
         </article>
       </div>
     </section>}
+  </div>;
+}
+function MainApp() {
+  const [page,setPage] = useState<AppPage>('overview');
+  const [settings,setSettings] = useState<AppSettings>(defaultSettings);
+  const [settingsLoaded,setSettingsLoaded] = useState(false);
+  const [snapshot,setSnapshot] = useState<Nullable<SystemSnapshot>>(null);
+  const [weather,setWeather] = useState<Nullable<WeatherSnapshot>>(null);
+  const [serviceStatus,setServiceStatus] = useState<ServiceStatus>(initialServiceStatus);
+  const [history,setHistory] = useState<WidgetHistory>({cpu:[],gpu:[],memory:[],diskRead:[],diskWrite:[],networkRx:[],networkTx:[],network:[],power:[],powerMode:'unavailable'});
+  const [clock,setClock] = useState(new Date());
+  const [toast,setToast] = useState('');
+  const widgetQuery = new URLSearchParams(window.location.search);
+  const isWidget = widgetQuery.get('widget') === '1';
+  const isWidgetDetail = widgetQuery.get('widget-detail') === '1';
+  const music = useMusicState();
+  const [musicOutputStatus, setMusicOutputStatus] = useState<MusicOutputStatus | null>(null);
+  const [musicWasapiStatus, setMusicWasapiStatus] = useState<MusicWasapiStatus | null>(null);
+  const [musicSleepTimerEndsAt, setMusicSleepTimerEndsAt] = useState<number | null>(null);
+  const setMusicSleepTimer = useCallback((minutes: number | null) => {
+    setMusicSleepTimerEndsAt(minutes && Number.isFinite(minutes) && minutes > 0 ? Date.now() + Math.min(24 * 60, minutes) * 60_000 : null);
+  }, []);
+  const clearMusicSleepTimer = useCallback(() => setMusicSleepTimerEndsAt(null), []);
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPatchRef = useRef<Partial<AppSettings>>({});
+  const settingsRef = useRef(settings);
+  const settingsPromise = useRef<Promise<AppSettings | null> | null>(null);
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings(prev => ({ ...prev, ...patch }));
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = setTimeout(() => {
+      const toSave = pendingPatchRef.current;
+      pendingPatchRef.current = {};
+      persistTimer.current = null;
+      if (Object.keys(toSave).length > 0) void window.nexus.saveSettings(toSave as any);
+    }, 350);
+  }, []);
+  const notify = useCallback((message: string) => { setToast(message); window.setTimeout(()=>setToast(''),2600); },[]);
+  const applySnapshotResult = useCallback((result: SnapshotResult | null) => {
+    if (!result) return;
+    if (result.snapshot) setSnapshot(result.snapshot);
+    if (result.status) setServiceStatus(result.status);
+  },[]);
+  const refreshSnapshot = useCallback(async () => {
+    try { applySnapshotResult(await window.nexus.getSnapshotResult()); }
+    catch { /* the pushed service status will describe the failure */ }
+  }, [applySnapshotResult]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!settingsPromise.current) {
+      settingsPromise.current = window.nexus.getSettings()
+        .then(s => {
+          if (!s || !Object.keys(s).length) return null;
+          const normalized = normalizeLoadedSettings(s);
+          if (normalized.migrate) {
+            void window.nexus.saveSettings({
+              turingOrientation: normalized.settings.turingOrientation,
+              turingOrientationVersion: 3,
+              turingBrightness: normalized.settings.turingBrightness,
+            });
+          }
+          return normalized.settings;
+        })
+        .catch(() => null);
+    }
+    void settingsPromise.current.then(s => {
+      if (!alive) return;
+      if (s) setSettings(s);
+      setSettingsLoaded(true);
+    });
+    void window.nexus.getSnapshotResult().then(r => { if (alive) applySnapshotResult(r); }).catch(() => undefined);
+    void window.nexus.getWeather().then(w => { if (alive && w) setWeather(w); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [applySnapshotResult]);
+
+  useEffect(() => window.nexus.onOpenMusicLibrary(() => setPage('music')), []);
+
+  useEffect(() => {
+    return window.nexus.onSettingsUpdated(raw => {
+      if (!raw || typeof raw !== 'object') return;
+      setSettings(normalizeLoadedSettings(raw).settings);
+    });
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const unTelemetry = window.nexus.onTelemetry((data: SystemSnapshot | null) => {
+      if (!alive || !data) return;
+      setSnapshot(data);
+      const append = (previous: number[], next: number | null | undefined) =>
+        next == null || !Number.isFinite(next) ? previous : [...previous.slice(-59), next];
+      const activeSettings = settingsRef.current;
+      const historyNetworks = selectNetworkInterfaces(data, activeSettings.selectedNetworks);
+      const networkRx = historyNetworks.length ? historyNetworks.reduce((sum, nic) => sum + nic.rxBytesPerSec, 0) : null;
+      const networkTx = historyNetworks.length ? historyNetworks.reduce((sum, nic) => sum + nic.txBytesPerSec, 0) : null;
+      const systemDisk = data.disks?.find(disk => (disk.volumeNames ?? []).some(name => name.replace(/[\\/]+$/, '').toUpperCase() === 'C:')) ?? data.disks?.[0];
+      const power = resolvePowerSummary(data);
+      setHistory(old => ({
+        cpu: append(old.cpu, data.cpu?.load),
+        gpu: append(old.gpu, data.gpus?.[0]?.load),
+        memory: append(old.memory, data.memory?.percent),
+        diskRead: append(old.diskRead, systemDisk?.readBytesPerSec),
+        diskWrite: append(old.diskWrite, systemDisk?.writeBytesPerSec),
+        networkRx: append(old.networkRx, networkRx),
+        networkTx: append(old.networkTx, networkTx),
+        network: append(old.network, networkRx == null || networkTx == null ? null : Math.min(100, (networkRx + networkTx) / 1048576 / 10 * 100)),
+        power: append(power.mode === old.powerMode ? old.power : [], power.valueW),
+        powerMode: power.mode,
+      }));
+    });
+    const unWeather = window.nexus.onWeather((w: WeatherSnapshot | null) => { if (alive && w) setWeather(w); });
+    const unServiceStatus = window.nexus.onServiceStatus(status => { if (alive) setServiceStatus(status); });
+    const tick = setInterval(()=>setClock(new Date()),1000);
+    return () => {
+      alive = false;
+      unTelemetry();
+      unWeather();
+      unServiceStatus();
+      clearInterval(tick);
+      if (persistTimer.current) clearTimeout(persistTimer.current);
+    };
+  }, []);
+
+  const serviceState = serviceStatus.phase === 'online' ? 'online' : 'offline';
+  const serviceBannerTitle = serviceStatus.phase === 'degraded' ? '硬件服务响应超时'
+    : serviceStatus.phase === 'restarting' ? '硬件服务正在重启'
+      : serviceStatus.phase === 'starting' ? '硬件服务正在启动'
+        : serviceStatus.phase === 'failed' ? '硬件服务启动失败'
+          : '硬件服务尚未连接';
+  const themeClass = settings.theme;
+  const selectedNetworks = useMemo(() => selectNetworkInterfaces(snapshot, settings.selectedNetworks), [snapshot,settings.selectedNetworks]);
+  const selectedDisks = useMemo(() => snapshot?.disks?.filter(d => isDiskSelected(d, settings.selectedDisks)) ?? [], [snapshot,settings.selectedDisks]);
+  const storageError = snapshot?.storage?.wmiAvailable === false
+    ? `物理磁盘不可用：${snapshot.storage.lastError ?? 'WMI 查询失败'}`
+    : null;
+
+  if (isWidget) return <WidgetView snapshot={snapshot} settings={settings} history={history} weather={weather} detailOnly={isWidgetDetail} musicState={music.state} musicCommand={music.command}/>;
+
+  const cpu = snapshot?.cpu;
+  const gpu = snapshot?.gpus?.[0];
+  const thresholds = settings.thresholds ?? defaultSettings.thresholds;
+  const cpuLoadColor = thresholdColor(cpu?.load, thresholds.loadWarning, thresholds.loadCritical, '#66ddf2');
+  const cpuTempColor = thresholdColor(cpu?.temperature, thresholds.tempWarning, thresholds.tempCritical, '#66ddf2');
+  const gpuLoadColor = thresholdColor(gpu?.load, thresholds.loadWarning, thresholds.loadCritical, '#a58bff');
+  const gpuTempColor = thresholdColor(gpu?.temperature, thresholds.tempWarning, thresholds.tempCritical, '#a58bff');
+  const visible = (id: string) => settings.visibleMetrics.includes(id);
+  const aqiPresentation = getAqiPresentation(weather?.aqi, weather?.aqiStandard);
+  const renderHeroMetric = (id: string): ReactNode => {
+    if (!visible(id)) return null;
+    if (id === 'cpu') return <article key={id} className="hero-card cpu-hero"><div className="hero-card-top"><div><span className="card-kicker">01 / PROCESSOR</span><h2>中央处理器</h2><p>{cpu?.name || 'CPU SENSOR · WAITING'}</p></div><div className="hero-chip"><Cpu size={15}/> INTEL CORE</div></div><div className="hero-core"><Ring value={cpu?.load ?? null} color={cpuLoadColor} label="CPU LOAD" size={138}/><div className="hero-stats"><div><span>温度</span><b style={{color:cpuTempColor}}>{fmt(cpu?.temperature)}<small>°C</small></b></div><div><span>频率{cpu?.clockSource==='WindowsPerformanceEstimate'?' · 估算':''}</span><b title={cpu?.clockSource==='WindowsPerformanceEstimate'?'根据 Windows 活跃逻辑处理器性能计数器估算，不是直接硬件测量':''}>{cpu?.clockMHz==null?'—':`${cpu.clockSource==='WindowsPerformanceEstimate'?'~':''}${(cpu.clockMHz/1000).toFixed(2)}`}<small>GHz</small></b></div><div><span>功耗</span><b>{fmt(cpu?.powerW)}<small>W</small></b></div></div></div><div className="hero-chart"><div className="chart-label"><span>PROCESSOR LOAD HISTORY</span><b>60 S</b></div><Sparkline values={history.cpu} color="#66ddf2" height={64} fill/></div><div className="hero-bottom"><span><i className="legend-dot cyan"/> CPU PACKAGE</span><span>{cpu?.cores?.length ?? '—'} LOGICAL SENSORS</span></div></article>;
+    if (id === 'gpu') return <article key={id} className="hero-card gpu-hero"><div className="hero-card-top"><div><span className="card-kicker">02 / GRAPHICS</span><h2>图形处理器</h2><p>{gpu?.name || 'GPU SENSOR · WAITING'}</p></div><div className="gpu-glyph"><Activity size={21}/></div></div><div className="gpu-core"><Ring value={gpu?.load ?? null} color={gpuLoadColor} label="GPU LOAD" size={118}/><div className="gpu-numbers"><div title={gpu?.temperatureSource === 'MCHBAR GT' ? 'Intel GT THERM_STATUS_GT 只读寄存器' : gpu?.temperatureSource === 'LibreHardwareMonitor' ? 'LibreHardwareMonitor 温度传感器' : '当前没有可用的 GPU 温度传感器'}><span>核心温度{gpu?.temperatureSource === 'MCHBAR GT' ? ' · GT' : ''}</span><b style={{color:gpuTempColor}}>{fmt(gpu?.temperature)}<small>°C</small></b></div><div><span>核心频率</span><b title={gpu?.clockSensorName ? `LHM 传感器：${gpu.clockSensorName}` : '当前没有可用的 GPU 核心频率传感器'}>{gpu?.clockMHz==null?'—':Math.round(gpu.clockMHz)}<small>MHz</small></b></div><div><span>显存占用</span><b>{gpu?.memoryUsedMB==null?'—':bytes(gpu.memoryUsedMB*1048576)}<small></small></b></div><div><span>功耗</span><b>{fmt(gpu?.powerW,1)}<small>W</small></b></div></div></div><div className="chart-label"><span>GPU LOAD HISTORY</span><b>60 S</b></div><Sparkline values={history.gpu} color="#a58bff" height={50} fill/><div className="hero-bottom"><span><i className="legend-dot purple"/> GRAPHICS ENGINE</span><span>{snapshot?.gpus?.length ?? 0} ADAPTER(S)</span></div></article>;
+    return null;
+  };
+  const renderMetric = (id: string): ReactNode => {
+    if (!visible(id)) return null;
+    if (id === 'memory') return <MetricCard key={id} title="物理内存" eyebrow="MEMORY / RAM" value={snapshot?.memory.percent ?? null} unit="%" detail={`${bytes(snapshot?.memory.usedBytes)} / ${bytes(snapshot?.memory.totalBytes)}`} color="#a58bff" icon={MemoryStick} history={history.memory} footer={<><span>可用 {bytes(snapshot?.memory.availableBytes)}</span><span>物理内存</span></>}/>;
+    if (id === 'network') return <MetricCard key={id} title="网络吞吐" eyebrow="NETWORK / I/O" value={null} unit="" detail="双向实时流量" color="#5bd6aa" icon={Network} history={history.network} footer={<><span>↓ {rate(selectedNetworks.reduce((a,n)=>a+n.rxBytesPerSec,0))}</span><span>↑ {rate(selectedNetworks.reduce((a,n)=>a+n.txBytesPerSec,0))}</span></>}/>;
+    if (id === 'weather') return <article key={id} className="metric-card weather-card" style={{'--metric-accent':'#80b8ff'} as any}><div className="metric-top"><div className="metric-icon"><CloudSun size={17}/></div><div className="metric-heading"><span>SUZHOU / LOCAL WEATHER</span><strong>苏州 · {settings.weatherLocation==='wujiang'?'吴江':'市区'}</strong></div><button className="icon-quiet" onClick={()=>notify('天气每 15 分钟自动更新')}><MoreHorizontal size={17}/></button></div><div className="weather-main"><div><strong>{fmt(weather?.temperature,0)}<small>°C</small></strong><span>{weatherText(weather?.weatherCode)}</span></div><div className="weather-icon weather-glyph-main" aria-hidden="true">{weatherGlyph(weather?.weatherCode)}</div></div><div className="weather-details"><span><Thermometer size={13}/>体感 {fmt(weather?.apparentTemperature,0)}°</span><span><Activity size={13}/>湿度 {fmt(weather?.humidity,0)}%</span><span><WindIcon/>风速 {fmt(weather?.windSpeed,0)} km/h</span></div><div className="aqi-line"><span>{weather?.aqiStandard === 'China-MEP' ? 'CHINA AQI INDEX' : 'US AIR QUALITY INDEX'}</span><b className="aqi-reading" style={{color:aqiPresentation.textColor}}><span style={{color:aqiPresentation.textColor}}>AQI</span> {weather?.aqi == null ? '—' : Math.round(weather.aqi)} <small style={{color:aqiPresentation.textColor}}>{aqiPresentation.label}</small></b><span>PM2.5 {fmt(weather?.pm25,0)} μg/m³</span></div></article>;
+    return null;
+  };
+
+  const currentMusicTrack = music.state?.tracks.find(track => track.id === music.state?.currentTrackId) ?? null;
+  const replayGainMode = settings.musicReplayGainMode === 'album' ? 'album' : 'track';
+  const replayGainDb = settings.musicReplayGainEnabled
+    ? (replayGainMode === 'album'
+      ? currentMusicTrack?.replayGainAlbumDb ?? currentMusicTrack?.replayGainTrackDb
+      : currentMusicTrack?.replayGainTrackDb ?? currentMusicTrack?.replayGainAlbumDb) ?? null
+    : null;
+  const replayGainPeak = replayGainMode === 'album'
+    ? currentMusicTrack?.replayGainAlbumPeak ?? currentMusicTrack?.replayGainTrackPeak ?? null
+    : currentMusicTrack?.replayGainTrackPeak ?? currentMusicTrack?.replayGainAlbumPeak ?? null;
+
+  return <div className={`app-shell theme-${themeClass}`} style={{'--accent':settings.accent,'--opacity':settings.opacity/100,...(settings.theme==='portrait'&&settings.backgroundDataUrl?{backgroundImage:`linear-gradient(90deg,rgba(8,13,20,.94),rgba(8,13,20,.79)),url(${settings.backgroundDataUrl})`,backgroundSize:'cover',backgroundPosition:'center'}:{})} as any}>
+    <MusicPlaybackRuntime state={music.state} outputDeviceId={settings.musicOutputDeviceId ?? 'default'} eqBands={settings.musicEqBands ?? [0,0,0,0,0,0,0,0,0,0]} replayGainDb={replayGainDb} replayGainPeak={replayGainPeak} sleepTimerEndsAt={musicSleepTimerEndsAt} exclusiveEnabled={settings.musicWasapiEnabled === true} exclusiveDeviceId={settings.musicWasapiDeviceId ?? ''} onSleepTimerComplete={clearMusicSleepTimer} onOutputStatus={setMusicOutputStatus} onWasapiStatus={setMusicWasapiStatus}/>
+    <aside className="sidebar">
+      <div className="app-brand"><div className="brand-emblem"><span>N</span><i/></div><div><strong>NEXUS<span>MONITOR</span></strong><small>HARDWARE INTELLIGENCE</small></div></div>
+      <div className="sidebar-divider"/>
+      {['监控中心','设备输出','个性化','扩展管理','管理'].map(group => <div className="nav-group" key={group}><div className="nav-group-title">{group}</div>{navItems.filter(n=>n.group===group).map(item=>{
+        const Icon=item.icon; return <button key={item.id} className={`nav-item ${page===item.id?'active':''}`} onClick={()=>setPage(item.id)}><Icon size={17}/><span>{item.label}</span>{page===item.id&&<i/>}</button>;
+      })}</div>)}
+      <div className="sidebar-bottom"><div className={`service-chip ${serviceState==='online'?'online':'offline'}`}><span className="pulse-dot"/><div><b>{serviceStatus.phase==='degraded'?'服务响应超时':serviceState==='online'?'本机服务在线':'等待硬件服务'}</b><small>{serviceState==='online'?'LOCAL TELEMETRY':serviceStatus.phase==='restarting'?'RESTARTING':'LOCALHOST :18765'}</small></div></div><div className="sidebar-footer"><span>NEXUS MONITOR</span><span>2.2.17</span></div></div>
+    </aside>
+
+    <main className="main-area">
+      <header className="topbar"><div className="breadcrumb"><span>工作台</span><ChevronRight size={13}/><strong>{navItems.find(n=>n.id===page)?.label}</strong></div><div className="topbar-right"><div className="top-clock"><span>{clock.toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'})}</span><b>{clock.toLocaleTimeString('zh-CN',{hour12:false})}</b></div><div className="top-divider"/><button className="top-icon" title="打开悬浮导航" onClick={()=>window.nexus.toggleWidget()}><MonitorCog size={17}/></button><button className="top-icon" title="刷新数据" onClick={()=>void refreshSnapshot()}><RefreshCw size={16}/></button><div className="user-orb">NM</div><WindowControls/></div></header>
+
+      <div className="page-content">
+        {page==='overview' && <>
+          <div className="page-heading"><div><div className="eyebrow-line"><span className="live-pulse"/> LIVE SYSTEM TELEMETRY <span className="eyebrow-rule"/></div><h1>系统性能<span>总览</span></h1><p>全局硬件状态、实时负载与运行环境，一屏掌握。</p></div><div className="heading-actions"><span className="last-update"><span className="pulse-dot"/> {snapshot ? `更新于 ${new Date(snapshot.timestamp).toLocaleTimeString('zh-CN',{hour12:false})}` : '等待数据源'}</span><button className="btn-secondary" onClick={()=>setPage('devices')}><SlidersHorizontal size={15}/> 配置监控项</button></div></div>
+          {serviceState!=='online' && <div className="connection-banner"><div className="banner-symbol"><Cable size={18}/></div><div><b>{serviceBannerTitle}</b><span>{serviceStatus.message || '界面已启动，但尚未取得真实传感器数据。请确认 .NET 10 硬件服务已成功启动；数值不会用模拟数据填充。'}</span></div><button onClick={()=>void refreshSnapshot()}><RefreshCw size={14}/> 重试</button></div>}
+          <section className="hero-grid">{settings.metricOrder.filter(id=>id==='cpu'||id==='gpu').map(renderHeroMetric)}</section>
+          <section className="metric-grid">{settings.metricOrder.filter(id=>['memory','network','weather'].includes(id)).map(renderMetric)}</section>
+
+          <section className="lower-grid">{settings.metricOrder.filter(id=>id==='storage'||id==='uptime').map(id=>{
+            if(id==='storage'&&visible('storage')) return <article key={id} className="panel disk-panel"><div className="panel-heading"><div><span className="card-kicker">03 / STORAGE DEVICES</span><h3>存储设备</h3><p>{snapshot?.storage?.diskPerformanceAvailable ? `Windows PhysicalDisk：匹配 ${snapshot.storage.diskPerformanceMatchedDiskCount ?? 0}/${snapshot.storage.diskCount} 块` : (snapshot?.storage?.diskPerformanceError ?? '等待 Windows 磁盘性能数据')}</p></div><button className="text-action" onClick={()=>setPage('devices')}>设备详情 <ChevronRight size={14}/></button></div>{selectedDisks.length===0?<div className="empty-state">{storageError ?? '尚未取得物理磁盘信息'}</div>:selectedDisks.map(d=>{const usage=getDiskVolumeUsage(snapshot,d);return <div className="disk-row" key={d.id}><div className="disk-icon"><HardDrive size={18}/></div><div className="disk-info"><b>{d.model}</b><span>{d.isOptane?'INTEL OPTANE CACHE':d.interfaceType || 'PHYSICAL DISK'} · 物理容量 {d.sizeBytes?bytes(d.sizeBytes):'未知'} · R {rate(d.readBytesPerSec)} / W {rate(d.writeBytesPerSec)}</span>{usage?<div className="disk-capacity"><div className="disk-capacity-meta"><span>{usage.names.join(' + ')} 卷空间占用</span><b>{bytes(usage.usedBytes)} / {bytes(usage.totalBytes)} · {fmt(usage.percent,0)}%</b></div><Progress value={usage.percent} color={usage.percent>=90?'#f17d79':'#42bfd4'} thin/></div>:<small className="disk-capacity-unavailable">卷与该物理盘的映射暂不可用</small>}</div><div className="disk-reading"><b>{fmt(d.temperature,0)}<small>°C</small></b><span>温度</span></div><div className="disk-reading"><b>{d.load==null?'—':`${fmt(d.load,0)}%`}</b><span>活动</span></div></div>})}</article>;
+            if(id==='uptime'&&visible('uptime')) return <article key={id} className="panel runtime-panel"><div className="panel-heading"><div><span className="card-kicker">04 / SYSTEM RUNTIME</span><h3>系统状态</h3></div><div className="runtime-icon"><Power size={17}/></div></div><div className="runtime-number">{uptime(snapshot?.uptimeSeconds)}</div><span className="runtime-caption">连续运行时间</span><div className="runtime-meta"><div><span>硬件服务</span><b className={serviceState==='online'?'text-green':'text-muted'}>{serviceState==='online'?'在线':serviceStatus.phase==='degraded'?'超时':'离线'}</b></div><div><span>采样周期</span><b>{settings.refreshMs} ms</b></div><div><span>运行模式</span><b>LOCAL / PRIVATE</b></div></div></article>;
+            return null;
+          })}</section>
+        </>}
+
+        {page==='devices'&&<DevicesPage snapshot={snapshot} settings={settings} updateSettings={updateSettings} notify={notify} refreshSnapshot={refreshSnapshot}/>}
+        {page==='usb-display'&&<UsbDisplayPage settings={settings} updateSettings={updateSettings} notify={notify}/>}
+        {page==='music'&&<MusicLibraryPage state={music.state} onCommand={music.command} notify={notify} settings={settings} updateSettings={updateSettings} outputStatus={musicOutputStatus} wasapiStatus={musicWasapiStatus} sleepTimerEndsAt={musicSleepTimerEndsAt} onSetSleepTimer={setMusicSleepTimer}/> }
+        <div className={`turing-background-host ${page === 'turing' ? 'active' : 'inactive'}`} aria-hidden={page !== 'turing'}><TuringPage settings={settings} updateSettings={updateSettings} snapshot={snapshot} weather={weather} notify={notify} active={page === 'turing'} settingsLoaded={settingsLoaded} serviceReady={serviceStatus.phase === 'online' || serviceStatus.phase === 'degraded'}/></div>
+        {page==='themes'&&<ThemePage settings={settings} updateSettings={updateSettings} notify={notify}/>}
+        {page==='shortcuts'&&<ShortcutsPage settings={settings} updateSettings={updateSettings} notify={notify}/>}
+        {page==='plugins'&&<PluginsPage notify={notify}/>}
+        {page==='settings'&&<SettingsPage settings={settings} updateSettings={updateSettings} notify={notify}/>}
+        <footer className="content-footer"><span>© 2026 NEXUSMONITOR · DESKTOP TELEMETRY</span><span>LOCAL-FIRST · NO ACCOUNT · NO CLOUD SYNC</span></footer>
+      </div>
+      <MusicPlayerDock state={music.state} onCommand={music.command} onOpen={() => setPage('music')}/>
+    </main>
+    {toast&&<div className="toast"><Check size={15}/>{toast}</div>}
+  </div>;
+}
+function WindIcon(){return <span className="wind-glyph">≋</span>}
+
+function PageTitle({ kicker,title,subtitle,action }: {kicker:string;title:string;subtitle:string;action?:ReactNode}) {
+  return <div className="page-heading"><div><div className="eyebrow-line">{kicker}<span className="eyebrow-rule"/></div><h1>{title}</h1><p>{subtitle}</p></div>{action&&<div className="heading-actions">{action}</div>}</div>;
+}
+
+function DevicesPage({snapshot,settings,updateSettings,notify,refreshSnapshot}:any){
+  const allNetworks:NetworkSnapshot[] = snapshot?.networks ?? [];
+  const networks = allNetworks.filter(n => n.isPhysical === true && n.status === 'Up');
+  const primaryNetwork = selectTuringNetwork(snapshot);
+  const selectedNetworkIds = settings.selectedNetworks.includes('__none__') ? [] : settings.selectedNetworks.length ? settings.selectedNetworks : (primaryNetwork ? [primaryNetwork.id] : []);
+  const disks:DiskSnapshot[] = snapshot?.disks ?? [];
+  const storageError = snapshot?.storage?.wmiAvailable === false
+    ? `物理磁盘不可用：${snapshot.storage.lastError ?? 'WMI 查询失败'}`
+    : null;
+  const cores = snapshot?.cpu?.cores ?? [];
+  const fans = snapshot?.fans ?? [];
+  const sensors = snapshot?.sensors ?? [];
+  const [sensorQuery,setSensorQuery] = useState('');
+  const toggle = (list:string[],id:string) => list.includes(id)?list.filter(x=>x!==id):[...list,id];
+  const filteredSensors = sensors.filter((sensor:any)=>`${sensor.hardware} ${sensor.name} ${sensor.kind}`.toLowerCase().includes(sensorQuery.trim().toLowerCase()));
+  return <>
+    <PageTitle kicker="HARDWARE INVENTORY / 02" title="硬件与网络" subtitle="选择要显示的网卡与物理磁盘；下方提供 CPU 核心、风扇和底层传感器明细。" action={<button className="btn-secondary" onClick={()=>void refreshSnapshot().then(()=>notify('设备清单已刷新'))}><RefreshCw size={15}/> 刷新设备</button>}/>
+    <div className="devices-columns">
+      <section className="panel device-list">
+        <div className="panel-heading"><div><span className="card-kicker">NETWORK ADAPTERS</span><h3>网络接口</h3></div><span className="count-pill">{networks.length} PHYSICAL</span></div>
+        <p className="panel-note">这里只显示已连接的实体网卡。默认只统计 Windows 主路由网卡；VPN、Tailscale、虚拟网卡和回环接口不参与自动测速，避免同一流量被重复累计。只有手动多选实体网卡时才会聚合。</p>
+        {networks.length===0?<div className="empty-state">等待本机网络接口数据</div>:networks.map(n=><label className="device-select-row" key={n.id}>
+          <input type="checkbox" checked={selectedNetworkIds.includes(n.id)} onChange={()=>{const next=toggle(selectedNetworkIds,n.id);const stored=next.length===0?['__none__']:next.length===1&&next[0]===primaryNetwork?.id?[]:next;updateSettings({selectedNetworks:stored});}}/>
+          <span className="device-select-icon"><Wifi size={17}/></span><span className="device-select-main"><b>{n.name}</b><small>{n.description} · {n.ipv4??'未分配 IP'}</small></span>
+          <span className={`status-label ${n.isDefaultRoute?'good':''}`}>{n.isDefaultRoute?'主路由':'已连接'}</span><span className="device-traffic"><b>↓ {rate(n.rxBytesPerSec)}</b><small>↑ {rate(n.txBytesPerSec)}</small></span>
+        </label>)}
+      </section>
+      <section className="panel device-list">
+        <div className="panel-heading"><div><span className="card-kicker">PHYSICAL STORAGE</span><h3>物理磁盘</h3></div><span className="count-pill">{disks.length} DISKS</span></div>
+        <p className="panel-note">自动识别物理磁盘，SSD 与 Optane 分别显示。RST 缓存模式可能隐藏部分底层信息；读写吞吐优先使用 Windows PhysicalDisk 性能计数器；温度及其他硬件传感器来自 LibreHardwareMonitor。</p>
+        {snapshot?.storage?.diskPerformanceAvailable===false&&<p className="panel-note">Windows 磁盘性能计数器当前不可用：{snapshot.storage.diskPerformanceError??'未返回实例'}。磁盘温度仍取决于硬件是否暴露传感器。</p>}{disks.length===0?<div className="empty-state">{storageError ?? '等待物理磁盘信息'}</div>:disks.map(d=><label className="device-select-row" key={d.id}>
+          <input type="checkbox" checked={isDiskSelected(d, settings.selectedDisks)} onChange={()=>{const base=settings.selectedDisks.length===0?disks.map((x:DiskSnapshot)=>x.id):disks.filter((x:DiskSnapshot)=>isDiskSelected(x, settings.selectedDisks)).map((x:DiskSnapshot)=>x.id);const next=toggle(base,d.id);updateSettings({selectedDisks:next.length===disks.length?[]:next.length===0?['__none__']:next});}}/>
+          <span className="device-select-icon"><HardDrive size={17}/></span><span className="device-select-main"><b>{d.model}</b><small>{d.interfaceType} · {d.mediaType} {d.isOptane?'· INTEL OPTANE':''} · R {rate(d.readBytesPerSec)} / W {rate(d.writeBytesPerSec)}</small></span>
+          <span className="disk-capacity">{d.sizeBytes?bytes(d.sizeBytes):'—'}</span><span className="device-traffic"><b>{fmt(d.temperature,0)}°C</b><small>{d.load==null?'负载 —':`活动 ${fmt(d.load,0)}%`}</small></span>
+        </label>)}
+      </section>
+    </div>
+    <section className="panel core-panel">
+      <div className="panel-heading"><div><span className="card-kicker">PROCESSOR DETAIL</span><h3>CPU 核心状态</h3></div><span className="count-pill">{cores.length} CORE GROUPS</span></div>
+      {snapshot?.service?.pawnIoInstalled === false && <p className="panel-note">未检测到 PawnIO 驱动。LibreHardwareMonitor 的部分 Intel CPU 底层温度、频率和功耗传感器可能因此不可用；NexusMonitor 不会自动安装内核驱动。请先核对官方 PawnIO 安装状态。</p>}
+      {snapshot?.service?.pawnIoInstalled === true && snapshot.service.pawnIoRunning === false && <p className="panel-note">检测到 PawnIO 驱动但当前未运行。CPU 低层传感器可能不可用。</p>}
+      {snapshot?.service?.gpuTemperatureProbeStatus && snapshot.service.gpuTemperatureProbeStatus !== 'not-needed-lhm-temperature-available' && <p className="panel-note">Intel 核显 GT 温度探测：{snapshot.service.gpuTemperatureProbeStatus}。探测仅针对 Alder Lake CPUID 白名单，读取 THERM_STATUS_GT；未通过有效位与温度范围校验时显示 —。</p>}
+      {cores.length===0?<div className="empty-state">当前硬件服务没有返回逐核心传感器；请尝试以管理员身份运行。</div>:<div className="core-grid">{cores.map((core:any,index:number)=><div className="core-card" key={`${core.name}-${index}`}><div className="core-card-head"><b>{core.name}</b><span>{core.clockMHz==null?'—':`${(core.clockMHz/1000).toFixed(2)} GHz`}</span></div><Progress value={core.load} color="#62cfe7"/><div className="core-card-foot"><span>LOAD {core.load==null?'—':`${fmt(core.load,0)}%`}</span><span>TEMP {core.temperature==null?'—':`${fmt(core.temperature,0)}°C`}</span></div></div>)}</div>}
+    </section>
+    <div className="devices-columns detail-columns">
+      <section className="panel device-list">
+        <div className="panel-heading"><div><span className="card-kicker">FAN TELEMETRY</span><h3>风扇转速</h3></div><span className="count-pill">{fans.length} SENSORS</span></div>
+        {fans.length===0?<div className="empty-state">主板或控制器当前没有暴露风扇转速传感器。</div>:fans.map((fan:any,index:number)=><div className="sensor-row" key={`${fan.hardware}-${fan.name}-${index}`}><span><b>{fan.name}</b><small>{fan.hardware}</small></span><strong>{fan.rpm==null?'—':`${Math.round(fan.rpm)} RPM`}</strong></div>)}
+      </section>
+      <section className="panel device-list">
+        <div className="panel-heading"><div><span className="card-kicker">RAW SENSOR INVENTORY</span><h3>全部硬件传感器</h3></div><span className="count-pill">{sensors.length} READINGS · {(settings.widgetSensorIds ?? []).length} 已选入 HUD</span></div>
+        <p className="panel-note">参考 TrafficMonitor HardwareMonitor / PowerMon：包含 CPU、GPU、主板、风扇、电压、电流、功率、能量、电池及受支持的 PSU 传感器。传感器可独立加入悬浮窗；尚无读数的项目仍可先收藏。</p>
+        <input className="text-input sensor-search" value={sensorQuery} onChange={e=>setSensorQuery(e.target.value)} placeholder="搜索硬件、指标名称或类型…"/>
+        {filteredSensors.length===0?<div className="empty-state">没有匹配的传感器；也可能尚未取得传感器数据。</div>:<div className="sensor-table-wrap"><table className="sensor-table"><thead><tr><th>HUD</th><th>硬件</th><th>传感器</th><th>类型</th><th>当前值</th></tr></thead><tbody>{filteredSensors.map((sensor:any,index:number)=>{const id=sensorSelectionId(sensor);const selected=(settings.widgetSensorIds ?? []).includes(id);return <tr key={id || `${sensor.hardware}-${sensor.name}-${sensor.kind}-${index}`}><td><input className="sensor-select-input" type="checkbox" aria-label={`在悬浮窗显示 ${sensor.hardware} ${sensor.name}`} checked={selected} onChange={()=>{const ids=settings.widgetSensorIds ?? [];updateSettings({widgetSensorIds:ids.includes(id)?ids.filter((item:string)=>item!==id):[...ids,id]});}}/></td><td>{sensor.hardware}</td><td>{sensor.name}</td><td>{sensor.kind}</td><td className="sensor-value">{sensor.value==null?'—':fmt(sensor.value,1)} {sensor.unit}</td></tr>;})}</tbody></table></div>}
+      </section>
+    </div>
+    <section className="panel volume-panel"><div className="panel-heading"><div><span className="card-kicker">MOUNTED VOLUMES</span><h3>逻辑卷与容量</h3></div></div>{(snapshot?.volumes??[]).map((v:any)=><div className="volume-row" key={v.name}><div className="volume-name"><b>{v.name}</b><span>{v.label}</span></div><div className="volume-progress"><Progress value={v.percent} color={v.percent>90?'#f17d79':'#68d9e8'}/></div><div className="volume-size">{bytes(v.usedBytes)} / {bytes(v.totalBytes)}</div><strong>{fmt(v.percent,0)}%</strong></div>)}</section>
+  </>;
+}
+
+function TuringPage({settings,updateSettings,snapshot,weather,notify,active,settingsLoaded,serviceReady}:any){
+  const [status,setStatus]=useState<any>({connected:false,port:'COM3',deviceFound:false,message:'尚未连接'});
+  const [ports,setPorts]=useState<any[]>([]); const [busy,setBusy]=useState(false);
+  const [wallpaperFiles,setWallpaperFiles]=useState<Array<{path:string;name:string}>>([]);
+  const [wallpaperIndex,setWallpaperIndex]=useState(0);
+  const [wallpaperPaused,setWallpaperPaused]=useState(false);
+  const [wallpaperRevision,setWallpaperRevision]=useState(0);
+  const [wallpaperLoading,setWallpaperLoading]=useState(false);
+  const frameBusy = useRef(false);
+  const pendingFrame = useRef(false);
+  const previousFrame = useRef<Uint8Array | null>(null);
+  const frameGeneration = useRef(0);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backgroundImage = useRef<HTMLImageElement | null>(null);
+  const wallpaperImage = useRef<HTMLImageElement | null>(null);
+  const [backgroundRevision,setBackgroundRevision] = useState(0);
+  const [frameRetry,setFrameRetry] = useState(0);
+  const weatherClockImage = useRef<HTMLImageElement | null>(null);
+  const [weatherClockBackgroundRevision, setWeatherClockBackgroundRevision] = useState(0);
+  const [weatherClockLoading, setWeatherClockLoading] = useState(false);
+  const [weatherClockNow, setWeatherClockNow] = useState(() => new Date());
+  useEffect(()=>{
+    if(!settings.backgroundDataUrl){backgroundImage.current=null;setBackgroundRevision(v=>v+1);return;}
+    const image = new Image();
+    image.onload=()=>{backgroundImage.current=image;setBackgroundRevision(v=>v+1);};
+    image.onerror=()=>{backgroundImage.current=null;setBackgroundRevision(v=>v+1);};
+    image.src=settings.backgroundDataUrl;
+  },[settings.backgroundDataUrl]);
+  const frameWidth = settings.turingOrientation===100 || settings.turingOrientation===101 ? 320 : 480;
+  const frameHeight = settings.turingOrientation===100 || settings.turingOrientation===101 ? 480 : 320;
+  const displayMode = settings.turingDisplayMode ?? 'monitor';
+  const wallpaperMode = settings.turingWallpaperMode ?? 'single';
+  const wallpaperFit = settings.turingWallpaperFit ?? 'contain';
+  const weatherClockScene = getWeatherSceneAsset(weather, weatherClockNow);
+  useEffect(() => {
+    if (displayMode !== 'weather-clock') { weatherClockImage.current = null; setWeatherClockLoading(false); return; }
+    let alive = true;
+    setWeatherClockLoading(true);
+    const image = new Image();
+    image.onload = () => { if (alive) { weatherClockImage.current = image; setWeatherClockBackgroundRevision(v => v + 1); setWeatherClockLoading(false); } };
+    image.onerror = () => { if (alive) { weatherClockImage.current = null; setWeatherClockBackgroundRevision(v => v + 1); setWeatherClockLoading(false); } };
+    image.src = weatherClockScene;
+    return () => { alive = false; };
+  }, [displayMode, weatherClockScene]);
+  useEffect(() => {
+    if (displayMode !== 'weather-clock') return;
+    const timer = window.setInterval(() => setWeatherClockNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [displayMode]);
+  const selectedWallpaper = wallpaperMode==='single'
+    ? (settings.turingWallpaperFile ? {path:settings.turingWallpaperFile,name:settings.turingWallpaperFile.split(/[\\/]/).pop()} : null)
+    : wallpaperFiles[wallpaperIndex] ?? null;
+  useEffect(()=>{
+    if(!active)return;
+    let alive=true;
+    void window.nexus.getTuringDevices().then(r=>{if(alive&&r){setPorts(r.devices??[]);setStatus((s:any)=>({...s,...r.status}));}});
+    return()=>{alive=false;};
+  },[active]);
+  useEffect(()=>{
+    if(!settingsLoaded || !serviceReady)return;
+    let alive=true;
+    const delay=(ms:number)=>new Promise(resolve=>window.setTimeout(resolve,ms));
+    const autoConnect=async()=>{
+      for(let attempt=0;attempt<3;attempt++){
+        let result:any=null;
+        try{result=await window.nexus.getTuringDevices();}catch(error){console.warn('Turing startup device scan failed',error);}
+        if(!alive)return;
+        if(result){
+          const devices=Array.isArray(result.devices)?result.devices:[];
+          setPorts(devices);
+          if(result.status?.connected){setStatus((current:any)=>({...current,...result.status}));return;}
+          const port=findTuringAutoConnectPort(devices,settings.turingPort??'COM3');
+          if(port){
+            setBusy(true);
+            let connection:any=null;
+            try{connection=await window.nexus.connectTuring({port,orientation:settings.turingOrientation});}
+            catch(error){console.warn('Turing startup connection failed',error);}
+            if(!alive)return;
+            setBusy(false);
+            if(connection){
+              setStatus(connection);
+              if(connection.connected){
+                if(port!==settings.turingPort)updateSettings({turingPort:port});
+                return;
+              }
+            }
+          }
+        }
+        if(attempt<2)await delay(900);
+      }
+      if(alive)setStatus((current:any)=>current.connected?current:{...current,message:'启动时未检测到可用的图灵副屏；可在设备页手动重试'});
+      if(alive)setBusy(false);
+    };
+    void autoConnect();
+    return()=>{alive=false;};
+  },[settingsLoaded,serviceReady,updateSettings]);
+  const autoBrightnessLastSent = useRef<number | null>(null);
+  useEffect(() => {
+    if (settings.turingAutoBrightnessEnabled !== true) { autoBrightnessLastSent.current = null; return; }
+    if (!status.connected) return;
+    let alive = true;
+    let applying = false;
+    const apply = async () => {
+      if (applying || !alive) return;
+      const target = getScheduledTuringBrightness(
+        new Date(), settings.turingDayStart ?? '08:00', settings.turingNightStart ?? '20:00',
+        Number(settings.turingDayBrightness ?? 70), Number(settings.turingNightBrightness ?? 25),
+      );
+      if (autoBrightnessLastSent.current === target) return;
+      applying = true;
+      try {
+        const result = await window.nexus.setTuringBrightness(target);
+        if (!alive || !result) return;
+        setStatus(result);
+        if (result.connected) {
+          autoBrightnessLastSent.current = target;
+          updateSettings({ turingBrightness: target });
+          notify(`图灵副屏自动亮度已调整为 ${target}%`);
+        }
+      } catch (error) { console.warn('Turing scheduled brightness failed', error); }
+      finally { applying = false; }
+    };
+    void apply();
+    const timer = window.setInterval(() => void apply(), 30_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [settings.turingAutoBrightnessEnabled, settings.turingDayStart, settings.turingNightStart, settings.turingDayBrightness, settings.turingNightBrightness, status.connected, updateSettings, notify]);
+  useEffect(()=>{
+    if(displayMode!=='wallpaper' || wallpaperMode!=='slideshow' || !settings.turingWallpaperDirectory)return;
+    let alive=true;
+    void window.nexus.listTuringWallpaperFiles(settings.turingWallpaperDirectory).then(result=>{
+      if(!alive)return;
+      setWallpaperFiles(result?.files??[]);
+      setWallpaperIndex(0);
+      if(!result?.files?.length)notify(result?.message??'目录中没有可播放的图片');
+    }).catch(error=>{if(alive)notify(`读取图片目录失败：${String(error)}`);});
+    return()=>{alive=false;};
+  },[displayMode,wallpaperMode,settings.turingWallpaperDirectory]);
+  useEffect(()=>{
+    let alive=true;
+    const path=displayMode==='wallpaper'
+      ? (wallpaperMode==='single' ? settings.turingWallpaperFile : wallpaperFiles[wallpaperIndex]?.path)
+      : '';
+    frameGeneration.current+=1;wallpaperImage.current=null;previousFrame.current=null;
+    if(!path){setWallpaperLoading(false);setWallpaperRevision(v=>v+1);return()=>{alive=false;};}
+    setWallpaperLoading(true);
+    void window.nexus.readTuringWallpaper(path).then(result=>{
+      if(!alive)return;
+      if(!result?.ok || !result.dataUrl){wallpaperImage.current=null;setWallpaperLoading(false);notify(`壁纸读取失败：${result?.message??'未知错误'}`);setWallpaperRevision(v=>v+1);return;}
+      const image=new Image();
+      image.onload=()=>{if(!alive)return;wallpaperImage.current=image;setWallpaperLoading(false);previousFrame.current=null;setWallpaperRevision(v=>v+1);};
+      image.onerror=()=>{if(!alive)return;wallpaperImage.current=null;setWallpaperLoading(false);notify(`图片解码失败：${result.name??path}`);setWallpaperRevision(v=>v+1);};
+      image.src=result.dataUrl;
+    }).catch(error=>{if(alive){wallpaperImage.current=null;setWallpaperLoading(false);notify(`壁纸读取失败：${String(error)}`);setWallpaperRevision(v=>v+1);}});
+    return()=>{alive=false;};
+  },[displayMode,wallpaperMode,settings.turingWallpaperFile,wallpaperFiles,wallpaperIndex]);
+  useEffect(()=>{
+    if(displayMode!=='wallpaper' || wallpaperMode!=='slideshow' || wallpaperPaused || wallpaperFiles.length<2)return;
+    const seconds=Math.max(30,Math.min(120,Number(settings.turingWallpaperIntervalSeconds??30)));
+    const timer=window.setInterval(()=>setWallpaperIndex(index=>(index+1)%wallpaperFiles.length),seconds*1000);
+    return()=>window.clearInterval(timer);
+  },[displayMode,wallpaperMode,wallpaperPaused,wallpaperFiles.length,settings.turingWallpaperIntervalSeconds]);
+  const connect=async()=>{setBusy(true);const r=await window.nexus.connectTuring({port:settings.turingPort,orientation:settings.turingOrientation});setBusy(false);if(r){setStatus(r);if(r.connected)notify(r.visualVerified?'图灵屏已连接':'通信已初始化，视觉输出未验证');else notify('连接失败：'+(r.message??''));}else notify('本机硬件服务不可用');};
+  const setScreenPower=async(on:boolean)=>{const r=await window.nexus.setTuringScreenPower(on);if(r){setStatus(r);notify(r.message??(on?'屏幕打开命令已发送':'屏幕关闭命令已发送'));}else notify('本机硬件服务不可用');};
+  const cpu=snapshot?.cpu ?? null, gpu=selectTuringGpu(snapshot), mem=snapshot?.memory ?? null;
+  const selectedDisk = selectTuringDisk(snapshot, settings.turingDiskId ?? 'auto');
+  const selectedNetwork = selectTuringNetwork(snapshot, settings.turingNetworkId ?? 'auto');
+  const turingTheme:ThemeId = settings.turingTheme ?? 'paper';
+  const palette = turingTheme==='paper'
+    ? {bg:'#fbfcfd',fg:'#182231',muted:'#657185',line:'#d7dde5',track:'#e4eaf0',accent:'#259fba'}
+    : turingTheme==='titanium'
+      ? {bg:'#252a2e',fg:'#f0f1ef',muted:'#b6bdc5',line:'#535b62',track:'#40474d',accent:'#d4aa68'}
+      : turingTheme==='portrait'
+        ? {bg:'#251c25',fg:'#fff6fa',muted:'#ead8df',line:'#9a7786',track:'#5d4652',accent:'#f1a9c2'}
+        : {bg:'#101923',fg:'#e9f2fb',muted:'#a9b9c9',line:'#34495a',track:'#263848',accent:'#6bdcf0'};
+  const renderWallpaper=()=>{
+    const canvas=document.createElement('canvas');canvas.width=frameWidth;canvas.height=frameHeight;
+    const ctx=canvas.getContext('2d');if(!ctx)throw new Error('当前运行环境无法创建 Canvas 2D 绘图上下文');
+    ctx.fillStyle='#000000';ctx.fillRect(0,0,frameWidth,frameHeight);
+    const image=wallpaperImage.current;
+    if(!image || !image.naturalWidth || !image.naturalHeight)return canvas;
+    if(wallpaperFit==='stretch'){ctx.drawImage(image,0,0,frameWidth,frameHeight);return canvas;}
+    const scale=wallpaperFit==='cover'
+      ? Math.max(frameWidth/image.naturalWidth,frameHeight/image.naturalHeight)
+      : Math.min(frameWidth/image.naturalWidth,frameHeight/image.naturalHeight);
+    const width=image.naturalWidth*scale,height=image.naturalHeight*scale;
+    ctx.drawImage(image,(frameWidth-width)/2,(frameHeight-height)/2,width,height);
+    return canvas;
+  };
+  const renderPreview=()=>displayMode==='wallpaper'
+    ? renderWallpaper()
+    : displayMode==='weather-clock'
+      ? renderTuringWeatherClock(frameWidth,frameHeight,{cpu,gpu,memory:mem,disk:selectedDisk,network:selectedNetwork,weather,now:weatherClockNow},weatherClockImage.current)
+      : renderTuringDashboard(frameWidth,frameHeight,{cpu,gpu,memory:mem,disk:selectedDisk,network:selectedNetwork,weather,now:new Date()},palette,turingTheme==='portrait'?backgroundImage.current:null);
+  const canvasTo565=()=>{const canvas=renderPreview(),ctx=canvas.getContext('2d')!,img=ctx.getImageData(0,0,frameWidth,frameHeight);const rgb=new Uint8Array(frameWidth*frameHeight*2);for(let i=0,j=0;i<img.data.length;i+=4){const v=((img.data[i]&0xf8)<<8)|((img.data[i+1]&0xfc)<<3)|(img.data[i+2]>>3);rgb[j++]=v&255;rgb[j++]=v>>8;}return rgb;};
+  const base64=(data:Uint8Array)=>{let binary='';for(let i=0;i<data.length;i+=0x8000)binary+=String.fromCharCode(...data.subarray(i,Math.min(i+0x8000,data.length)));return btoa(binary);};
+  const chooseWallpaperFile=async()=>{
+    const file=await window.nexus.chooseTuringWallpaperFile();if(!file)return;
+    setWallpaperPaused(false);updateSettings({turingDisplayMode:'wallpaper',turingWallpaperMode:'single',turingWallpaperFile:file.path});
+    notify(`已选择壁纸：${file.name}`);
+  };
+  const chooseWallpaperDirectory=async()=>{
+    const result=await window.nexus.chooseTuringWallpaperDirectory();if(!result)return;
+    if(!result.files?.length){notify(result.message??'所选目录中没有支持的图片');return;}
+    setWallpaperFiles(result.files);setWallpaperIndex(0);setWallpaperPaused(false);
+    updateSettings({turingDisplayMode:'wallpaper',turingWallpaperMode:'slideshow',turingWallpaperDirectory:result.path,turingWallpaperFile:''});
+    notify(`已载入 ${result.files.length} 张图片，默认每 30 秒轮播`);
+  };
+  const changeWallpaperIndex=(step:number)=>{
+    if(wallpaperFiles.length<1)return;
+    setWallpaperIndex(index=>(index+step+wallpaperFiles.length)%wallpaperFiles.length);
+  };
+  useEffect(()=>{
+    if(!active)return;
+    const target=previewCanvasRef.current;if(!target)return;
+    try{const frame=renderPreview();const ctx=target.getContext('2d');if(ctx){ctx.clearRect(0,0,frameWidth,frameHeight);ctx.drawImage(frame,0,0);}}
+    catch(error){console.warn('Turing preview render failed',error);}
+  },[active,snapshot,weather,settings.turingOrientation,settings.turingTheme,settings.turingDiskId,settings.turingNetworkId,backgroundRevision,displayMode,wallpaperRevision,wallpaperFit,weatherClockBackgroundRevision,weatherClockNow,weatherClockScene]);
+  const sendFrame=async()=>{
+    if(!status.connected){notify('请先连接图灵屏');return;}
+    if(displayMode==='weather-clock'&&weatherClockLoading){notify('天气背景仍在载入，请稍后发送');return;}
+    if(displayMode==='wallpaper'&&(wallpaperLoading||!wallpaperImage.current)){notify('请先选择并载入一张有效壁纸');return;}
+    if(frameBusy.current)return;setBusy(true);frameBusy.current=true;
+    const generation=frameGeneration.current;
+    try{const rgb=canvasTo565();const r=await window.nexus.pushTuringPatches({patches:[{x:0,y:0,width:frameWidth,height:frameHeight,dataBase64:base64(rgb)}]});if(r?.ok){if(generation===frameGeneration.current)previousFrame.current=rgb;notify(displayMode==='wallpaper'?'静态壁纸已发送':displayMode==='weather-clock'?'天气时钟已发送':'整屏画面已发送');}else notify('发送失败：'+(r?.message??'未知错误'));}
+    catch(e){notify(`渲染失败：${String(e)}`);}finally{frameBusy.current=false;setBusy(false);if(pendingFrame.current){pendingFrame.current=false;setFrameRetry(v=>v+1);}}
+  };
+  useEffect(()=>{frameGeneration.current+=1;previousFrame.current=null;},[settings.turingOrientation,displayMode,wallpaperRevision,wallpaperFit]);
+  useEffect(()=>{if(displayMode==='weather-clock'){frameGeneration.current+=1;previousFrame.current=null;}},[displayMode,weatherClockScene]);
+  useEffect(()=>{
+    if(!status.connected){previousFrame.current=null;return;}
+    if(displayMode==='wallpaper'&&(wallpaperLoading||!wallpaperImage.current))return;
+    if(displayMode==='weather-clock'&&weatherClockLoading)return;
+    const timer=window.setTimeout(async()=>{
+      if(frameBusy.current){pendingFrame.current=true;return;}
+      frameBusy.current=true;
+      try{
+        const generation=frameGeneration.current;const current=canvasTo565();const previous=previousFrame.current;const patches:Array<{x:number;y:number;width:number;height:number;dataBase64:string}>=[];
+        if(!previous||previous.length!==current.length){patches.push({x:0,y:0,width:frameWidth,height:frameHeight,dataBase64:base64(current)});}
+        else{
+          const tw=16,th=8;
+          for(let y=0;y<frameHeight;y+=th)for(let x=0;x<frameWidth;x+=tw){const tileW=Math.min(tw,frameWidth-x),tileH=Math.min(th,frameHeight-y);let changed=false;const tile=new Uint8Array(tileW*tileH*2);let k=0;
+            for(let yy=0;yy<tileH;yy++){const start=((y+yy)*frameWidth+x)*2;for(let xx=0;xx<tileW*2;xx++){const value=current[start+xx];tile[k++]=value;if(value!==previous[start+xx])changed=true;}}
+            if(changed)patches.push({x,y,width:tileW,height:tileH,dataBase64:base64(tile)});
+          }
+        }
+        if(patches.length){const result=await window.nexus.pushTuringPatches({patches});if(result?.ok&&generation===frameGeneration.current)previousFrame.current=current;else if(!result?.ok)console.warn('Turing display frame rejected',result?.message);}
+      }catch(e){console.warn('Turing display refresh failed',e);}finally{frameBusy.current=false;if(pendingFrame.current){pendingFrame.current=false;setFrameRetry(v=>v+1);}}
+    },250);
+    return()=>window.clearTimeout(timer);
+  },[status.connected,snapshot,weather,settings.turingOrientation,settings.turingTheme,settings.turingDiskId,settings.turingNetworkId,backgroundRevision,displayMode,wallpaperRevision,wallpaperFit,weatherClockBackgroundRevision,weatherClockNow,weatherClockScene,weatherClockLoading,frameRetry]);
+  const diskOptions=snapshot?.disks??[];
+  const networkOptions=(snapshot?.networks??[]).filter((n:any)=>n.status==='Up'&&n.isPhysical===true);
+  return <><PageTitle kicker="USB DISPLAY / 03" title="图灵 3.5 英寸副屏" subtitle="硬件监控、静态壁纸与天气时钟；电脑端预览与实际 RGB565 输出使用同一画面。" action={<span className={`status-label ${status.connected?'good':''}`}>{status.visualVerified?'已连接':status.connected?'通信已初始化':'未连接'}</span>}/>
+    <div className="turing-layout"><section className="panel turing-preview-panel"><div className="panel-heading"><div><span className="card-kicker">{frameWidth} × {frameHeight} / {frameWidth>frameHeight?'LANDSCAPE':'PORTRAIT'}</span><h3>实际屏幕画面预览</h3></div><span className="count-pill">{displayMode==='wallpaper'?'WALLPAPER':displayMode==='weather-clock'?'WEATHER CLOCK':'HARDWARE MONITOR'}</span></div><div className={`turing-device ${frameWidth<frameHeight?'portrait':''}`}><div className={`turing-screen turing-${turingTheme}`}><canvas ref={previewCanvasRef} width={frameWidth} height={frameHeight} className="turing-canvas-preview"/></div><div className="turing-bezel"><div className="turing-usb left"/><div className="turing-usb right"/><span>TURING SMART DISPLAY</span></div></div><div className="preview-caption">预览与副屏发送同一份绘制结果；横屏 480 × 320，竖屏 320 × 480。{displayMode==='wallpaper'?'壁纸按所选适配方式处理，不会默认拉伸。':displayMode==='weather-clock'?'天气背景按天气、当地日出日落时刻自动选择；横竖屏分别排版。':''}</div></section>
+    <section className="panel turing-settings"><div className="panel-heading"><div><span className="card-kicker">DEVICE CONFIGURATION</span><h3>连接与显示</h3></div><Monitor size={18}/></div>
+      <label className="field-label">副屏内容模式</label><div className="segmented"><button className={displayMode==='monitor'?'selected':''} onClick={()=>{updateSettings({turingDisplayMode:'monitor'});notify('已切换到硬件监控模式');}}>硬件监控</button><button className={displayMode==='wallpaper'?'selected':''} onClick={()=>{updateSettings({turingDisplayMode:'wallpaper'});notify('已切换到静态壁纸模式');}}>静态壁纸</button><button className={displayMode==='weather-clock'?'selected':''} onClick={()=>{updateSettings({turingDisplayMode:'weather-clock'});notify('已切换到天气时钟模式');}}>天气时钟</button></div>
+      {displayMode==='weather-clock'&&<div className="turing-wallpaper-panel"><div className="setting-note"><CloudSun size={15}/><span>自动场景：晴天与晨昏图片按真实日出日落时刻匹配，雨雪雾等场景独立分类；当前背景 {weatherClockScene.split('/').pop()}。</span></div><p className="panel-note">天气时钟显示当前天气、体感、湿度、AQI、风速、未来 6 小时和未来 3 天。背景按当地天气与时段变化，串口仍使用原有单写入器和 16×8 差分刷新。</p></div>}
+      {displayMode==='wallpaper'&&<div className="turing-wallpaper-panel">
+        <label className="field-label">图片播放方式</label><div className="segmented"><button className={wallpaperMode==='single'?'selected':''} onClick={()=>updateSettings({turingWallpaperMode:'single'})}>单张静态</button><button className={wallpaperMode==='slideshow'?'selected':''} onClick={()=>updateSettings({turingWallpaperMode:'slideshow'})}>目录轮播</button></div>
+        <div className="turing-wallpaper-actions"><button className="btn-secondary" onClick={()=>void chooseWallpaperFile()}><ImageIcon size={15}/> 选择一张图片</button><button className="btn-secondary" onClick={()=>void chooseWallpaperDirectory()}><FolderOpen size={15}/> 选择照片目录</button></div>
+        <div className="turing-wallpaper-current"><ImageIcon size={16}/><span>{wallpaperMode==='single'?(selectedWallpaper?.name??'尚未选择图片'):(settings.turingWallpaperDirectory||'尚未选择目录')}</span><small>{wallpaperLoading?'读取中…':wallpaperMode==='single'?(wallpaperImage.current?'单张静态显示':'未载入'):`${wallpaperFiles.length} 张图片 · ${selectedWallpaper?.name??'等待图片'}`}</small></div>
+        {wallpaperMode==='slideshow'&&<><label className="field-label">切换间隔</label><select className="select-input" value={settings.turingWallpaperIntervalSeconds??30} onChange={e=>updateSettings({turingWallpaperIntervalSeconds:Number(e.target.value)})}><option value={30}>每 30 秒</option><option value={60}>每 60 秒</option><option value={90}>每 90 秒</option><option value={120}>每 120 秒</option></select><div className="turing-wallpaper-actions"><button className="btn-secondary" onClick={()=>changeWallpaperIndex(-1)} disabled={wallpaperFiles.length<2}><SkipBack size={14}/> 上一张</button><button className="btn-secondary" onClick={()=>setWallpaperPaused(v=>!v)} disabled={wallpaperFiles.length<2}>{wallpaperPaused?<Play size={14}/>:<Pause size={14}/>} {wallpaperPaused?'继续轮播':'暂停轮播'}</button><button className="btn-secondary" onClick={()=>changeWallpaperIndex(1)} disabled={wallpaperFiles.length<2}><SkipForward size={14}/> 下一张</button><button className="icon-button" title="重新扫描目录" onClick={()=>{if(settings.turingWallpaperDirectory)void window.nexus.listTuringWallpaperFiles(settings.turingWallpaperDirectory).then(r=>{setWallpaperFiles(r.files??[]);setWallpaperIndex(0);notify(`已重新扫描：${r.files?.length??0} 张图片`);});}}><RefreshCw size={14}/></button></div></>}
+        <label className="field-label">图片尺寸适配</label><div className="segmented turing-wallpaper-fit"><button className={wallpaperFit==='contain'?'selected':''} onClick={()=>updateSettings({turingWallpaperFit:'contain'})}>完整显示</button><button className={wallpaperFit==='cover'?'selected':''} onClick={()=>updateSettings({turingWallpaperFit:'cover'})}>铺满裁切</button><button className={wallpaperFit==='stretch'?'selected':''} onClick={()=>updateSettings({turingWallpaperFit:'stretch'})}>强制拉伸</button></div>
+        <p className="panel-note">默认完整显示并保持原始比例，空白处填充黑色；铺满裁切同样不变形。只有主动选择“强制拉伸”才会改变照片比例。支持 JPG、PNG、WEBP、BMP，单张图片最大 40 MB。</p>
+      </div>}
       <label className="field-label">串口设备</label><div className="field-row"><select value={settings.turingPort} onChange={e=>updateSettings({turingPort:e.target.value})}><option value="COM3">COM3 · USB Serial Device</option>{ports.map((p:any)=><option key={p.port} value={p.port}>{p.port} · {p.name}</option>)}</select><button className="icon-button" onClick={()=>void window.nexus.getTuringDevices().then(r=>{setPorts(r?.devices??[]);notify('设备列表已刷新')})}><RefreshCw size={15}/></button></div>
       {displayMode==='monitor'&&<><label className="field-label">副屏显示硬盘</label><select className="select-input" value={settings.turingDiskId??'auto'} onChange={e=>updateSettings({turingDiskId:e.target.value})}><option value="auto">自动：C 盘所在物理硬盘</option>{diskOptions.map((d:any)=><option key={d.id} value={d.id}>{d.model} · {d.sizeBytes?bytes(d.sizeBytes):'容量未知'}</option>)}</select>
       <label className="field-label">副屏显示网卡</label><select className="select-input" value={settings.turingNetworkId??'auto'} onChange={e=>updateSettings({turingNetworkId:e.target.value})}><option value="auto">自动：Windows 主路由实体网卡</option>{networkOptions.map((n:any)=><option key={n.id} value={n.id}>{n.name} · {n.description}</option>)}</select>
