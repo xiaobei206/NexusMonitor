@@ -243,6 +243,18 @@ function getSettingsPath() { return join(app.getPath('userData'), 'settings.json
 function loadSettings() {
   try { currentSettings = JSON.parse(readFileSync(getSettingsPath(), 'utf8')); }
   catch { currentSettings = {}; }
+  // One-time recovery from the old vertical-HUD resize lock. Start 2.2.17
+  // unlocked so the user can size the window freely, then let the context-menu
+  // checkbox persist an intentional manual lock for future launches.
+  if (currentSettings.widgetResizePolicyVersion !== 1) {
+    currentSettings.widgetResizeEnabled = true;
+    currentSettings.widgetResizePolicyVersion = 1;
+    try {
+      const file = getSettingsPath();
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(currentSettings, null, 2), 'utf8');
+    } catch { /* a failed settings migration must not block application startup */ }
+  }
   return currentSettings;
 }
 function musicLibraryPath() { return join(app.getPath('userData'), 'music-library.json'); }
@@ -941,7 +953,6 @@ function saveSettings(next: Record<string, unknown>, fromRenderer = false) {
     delete sanitized.widgetVerticalDisplaySizes;
   }
   currentSettings = { ...currentSettings, ...sanitized };
-  if (previous.orientation !== currentSettings.orientation) widgetVerticalContentMinHeight = 420;
   if (previous.usbDisplayMode !== currentSettings.usbDisplayMode && currentSettings.usbDisplayMode === 'music-only') {
     usbDisplayRestorePending = false;
     closeUsbDisplayWindow();
