@@ -20,6 +20,8 @@
 ## CI 结果
 主分支 Run #293 全流程 success。通过 14 项版本契约、Main/Node tests、Renderer TypeScript/Vite、WASAPI native build、PawnIO 资源检查、.NET Release build、Hardware/Storage tests、NSIS、SHA-256、GitHub Release 发布、说明同步和 artifact 上传。
 
+发布后主分支 Run #300（提交 `1d87242cff38aa81827424ab7505270d8027b174`）再次通过版本门禁、Main/Node、Renderer、native WASAPI、PawnIO、.NET、Hardware/Storage 与 Release 文案同步。v2.2.18 Release 已存在，因此本次依照工作流规则跳过 NSIS 重建、checksum、重复发布和 artifact 上传；安装包仍以 Run #293 生成的文件及其 SHA-256 为准。
+
 ## 已知限制
 - CI 只能验证源码、编译和自动化测试，不能验证真实 P4 USB 音频设备是否发声。
 - P4 Mono UAC Direct v62 的 Exclusive 可听输出、framesRendered、underruns 和暂停/恢复仍需目标机验收。
