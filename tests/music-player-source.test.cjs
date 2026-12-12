@@ -458,22 +458,23 @@ test('all visible player surfaces share one four-state playback selector', () =>
   assert.doesNotMatch(player, /toggle-shuffle|cycle-repeat|state\?\.shuffle|state\?\.repeat/);
 });
 
+
 test('WASAPI exclusive handoff releases the shared endpoint and activates reactive session effects', () => {
   const player = read('src/renderer/music-player.tsx');
-  const openEffect = player.indexOf("useEffect(() => {\\n    let cancelled = false;\\n    const trackId = state?.currentTrackId");
-  const openEnd = player.indexOf("\\n  useEffect(() => {\\n    if (!exclusiveEnabled", openEffect);
+  const openEffect = player.indexOf("useEffect(() => {\n    let cancelled = false;\n    const trackId = state?.currentTrackId");
+  const openEnd = player.indexOf("\n  useEffect(() => {\n    if (!exclusiveEnabled", openEffect);
   assert.ok(openEffect >= 0 && openEnd > openEffect, 'exclusive open effect must remain a discrete lifecycle');
   const open = player.slice(openEffect, openEnd);
-  assert.match(open, /typeof context\\.setSinkId !== 'function'/);
-  assert.match(open, /context\\.setSinkId\\(\\{ type: 'none' \\}\\)/);
-  assert.match(open, /silentSink\\.type !== 'none'/);
+  assert.match(open, /typeof context\.setSinkId !== 'function'/);
+  assert.match(open, /context\.setSinkId\(\{ type: 'none' \}\)/);
+  assert.match(open, /silentSink\.type !== 'none'/);
   assert.ok(open.indexOf("context.setSinkId({ type: 'none' })") < open.indexOf('openMusicWasapi('),
     'the AudioContext must release the shared endpoint before native exclusive activation');
-  assert.match(open, /setExclusiveSessionId\\(value => value \\+ 1\\)/);
-  assert.match(player, /const \\[exclusiveSessionId, setExclusiveSessionId\\] = useState\\(0\\)/);
-  assert.match(player, /\\}, \\[exclusiveEnabled, exclusiveSessionId, state\\?\\.isPlaying, onWasapiStatus\\]\\)/);
-  assert.match(player, /\\}, \\[exclusiveEnabled, exclusiveSessionId, onWasapiStatus, restoreSharedAudioOutput\\]\\)/);
-  assert.match(player, /前端 AudioWorklet 尚未向原生 WASAPI 发送 PCM|AudioWorklet 尚未向原生 WASAPI 发送 PCM/);
+  assert.match(open, /setExclusiveSessionId\(value => value \+ 1\)/);
+  assert.match(player, /const \[exclusiveSessionId, setExclusiveSessionId\] = useState\(0\)/);
+  assert.match(player, /\}, \[exclusiveEnabled, exclusiveSessionId, state\?\.isPlaying, onWasapiStatus\]\)/);
+  assert.match(player, /\}, \[exclusiveEnabled, exclusiveSessionId, onWasapiStatus, restoreSharedAudioOutput\]\)/);
+  assert.match(player, /AudioWorklet 尚未向原生 WASAPI 发送 PCM/);
   const worklet = read('src/renderer/music-pcm-tap.worklet.js');
-  assert.match(worklet, /this\\.batchFrames = 512/);
+  assert.match(worklet, /this\.batchFrames = 512/);
 });
