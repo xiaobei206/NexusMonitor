@@ -1293,7 +1293,12 @@ async function refreshWeather(forceRefresh = false): Promise<{ ok: boolean; sour
     : source === 'caiyun' ? !apiKey || !apiSecret : source !== 'open-meteo' && !apiKey;
   if (credentialsMissing) {
     logThrottled('weather:key-missing', 'Weather source ' + source + ' requires credentials; configure them in Settings', 60_000);
-    if (!forceRefresh) sendToWindows('weather:update', lastWeather);
+    // A manual weather test must not erase a previously valid snapshot merely
+    // because the selected provider is not configured.
+    if (!forceRefresh) {
+      lastWeather = null;
+      sendToWindows('weather:update', null);
+    }
     return { ok: false };
   }
   const result = await api<{ source?: string }>('/api/weather', {
