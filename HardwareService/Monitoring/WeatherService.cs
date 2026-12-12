@@ -346,7 +346,7 @@ public sealed class WeatherService
         // Air quality is optional: an AQI failure must not invalidate current weather or forecasts.
         // Preserve caller cancellation, but treat every independent AQI failure as non-fatal.
         try { airDoc = await FetchAsync($"https://api.openweathermap.org/data/2.5/air_pollution?lat={lat.ToString(CultureInfo.InvariantCulture)}&lon={lon.ToString(CultureInfo.InvariantCulture)}&appid={key}", ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { CleanupDocumentTask(airTask); throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { _logger.LogWarning("OpenWeather air-quality request failed for {Location}: {ErrorType}; current weather remains available", name, ex.GetType().Name); }
         using (airDoc)
         {
