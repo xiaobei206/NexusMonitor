@@ -1,8 +1,8 @@
-# NexusMonitor 2.2.16 — Electron Edition
+# NexusMonitor 2.2.18 — Electron Edition
 
 > **新对话 / 新开发者接手：先读 [START-HERE-NEXT-GPT.md](START-HERE-NEXT-GPT.md) 和根目录 [AGENTS.md](AGENTS.md)。** 入口文档列出阅读顺序、源码目录地图、验证命令与硬件验收边界。
 
-Version 2.2.16 is published. [Windows CI Run #273](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286) completed successfully and the [v2.2.16 Release](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.16) includes the installer and SHA-256 sidecar. Hosted CI is not a substitute for target-PC audio, serial, GUI/DPI and multi-monitor acceptance.
+Version 2.2.18 is under validation for a WASAPI Exclusive USB-audio fix. The 2.2.17 release restores native vertical HUD resizing and keeps the three-day forecast available. Hosted CI does not replace target-PC acceptance for audible WASAPI Exclusive playback.
 
 A Windows desktop hardware HUD rebuilt with Electron + React + TypeScript. The front-end is separate from a local .NET 10 hardware host.
 
@@ -20,7 +20,7 @@ The Electron 45 stable channel was current at the project date, and its release 
 
 - Frameless React dashboard with sidebar, system overview and live telemetry cards
 - Separate transparent HUD with independent topmost control, native right-click menu, position pinning, four-edge snapping, optional 10px edge auto-hide, per-display position memory and best-effort fullscreen yielding on the HUD display
-- Readable global desktop typography; horizontal HUD defaults to 980×112 and remains freely compressible. The vertical HUD defaults to 340×900, remembers user-resized dimensions per display, and can be locked/unlocked from its right-click menu. Its native minimum height is measured from the natural height of the currently visible cards, so normal resizing stops before an internal scrollbar appears; optional weather forecast blocks continue to follow the existing short-screen rules.
+- Readable global desktop typography; horizontal HUD defaults to 980×112 and remains freely compressible. The vertical HUD defaults to 340×900, remembers user-resized dimensions per display, and can be locked/unlocked from its right-click menu. Its native minimum is fixed at 280×420 logical pixels; content scrolls internally and the three-day weather forecast remains available at short heights.
 - Dynamic CPU/GPU/RAM meters and 60-sample sparklines with subtle horizontal/vertical grids; floating HUD details include a mode-safe total-power history curve
 - Physical-disk overview capacity bars aggregate mounted volumes only when Windows reports an explicit disk/volume mapping; physical capacity and volume capacity are labelled separately.
 - Floating HUD C: storage usage bar alongside existing physical-disk I/O/activity, plus parallel download/upload scales (600 Mbps down / 40 Mbps up) with uncapped numeric readings.

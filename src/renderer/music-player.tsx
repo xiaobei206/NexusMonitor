@@ -133,6 +133,7 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
   const exclusiveActiveRef = useRef(false);
   const exclusiveMutedRef = useRef(false);
   const exclusiveOpenedAtRef = useRef(0);
+  const [exclusiveSessionId, setExclusiveSessionId] = useState(0);
   const latestPlayingRef = useRef(false);
   const playbackAttemptIdRef = useRef(0);
   const playbackStartPendingRef = useRef(false);
@@ -487,6 +488,23 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
     exclusiveOpenedAtRef.current = Date.now();
     const open = async () => {
       const context = await ensureAudioGraph();
+      // The shared Web Audio output must release this exact endpoint before WASAPI
+      // opens it in exclusive mode. Keep the AudioWorklet graph and clock running,
+      // but route AudioContext output to Chromium's hardware-free sink.
+      const sinkContext = context as unknown as {
+        setSinkId?: (sink: string | { type: 'none' }) => Promise<void>;
+        sinkId?: unknown;
+      };
+      if (typeof sinkContext.setSinkId !== 'function') {
+        throw new Error('当前 Electron Chromium 不支持 AudioContext.setSinkId({ type: \'none\' })，无法安全释放共享声卡；已取消独占切换。');
+      }
+      const isSilentSink = (sink: unknown) => Boolean(sink && typeof sink === 'object'
+        && 'type' in sink && (sink as { type?: unknown }).type === 'none');
+      if (!isSilentSink(sinkContext.sinkId)) await sinkContext.setSinkId({ type: 'none' });
+      if (!isSilentSink(sinkContext.sinkId)) {
+        throw new Error('Web Audio 未能确认切换到无硬件输出模式；已取消独占切换。');
+      }
+      if (context.state === 'suspended') await context.resume();
       const result = await window.nexus.openMusicWasapi(exclusiveDeviceId, trackId, context.sampleRate);
       if (cancelled) {
         await window.nexus.closeMusicWasapi().catch(() => undefined);
@@ -496,7 +514,9 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
       exclusiveMutedRef.current = false;
       exclusiveOpenedAtRef.current = Date.now();
       pcmTapRef.current?.port.postMessage({ type: 'exclusive', enabled: true, mute: false });
-      if (state?.isPlaying) await window.nexus.startMusicWasapi();
+      // Trigger the playback-state and watchdog effects after the async open has
+      // really completed. Ref writes alone do not re-run React effects.
+      setExclusiveSessionId(value => value + 1);
       onWasapiStatus?.({
         state: 'active',
         deviceName: result.deviceName,
@@ -535,7 +555,7 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
     void action.catch(error => onWasapiStatus?.({
       state: 'error', message: `WASAPI 播放状态切换失败：${error instanceof Error ? error.message : String(error)}`, bitPerfect: false,
     }));
-  }, [exclusiveEnabled, state?.isPlaying, onWasapiStatus]);
+  }, [exclusiveEnabled, exclusiveSessionId, state?.isPlaying, onWasapiStatus]);
 
   useEffect(() => {
     if (!exclusiveEnabled || !exclusiveActiveRef.current) return;
@@ -561,8 +581,11 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
         }
         const openedForMs = exclusiveOpenedAtRef.current ? Date.now() - exclusiveOpenedAtRef.current : 0;
         if (latestPlayingRef.current && openedForMs > 2500 && (native.acceptedBytes <= 0 || native.framesRendered <= 0)) {
+          const reason = native.acceptedBytes <= 0
+            ? 'AudioWorklet 尚未向原生 WASAPI 发送 PCM（前端采集/时钟链路没有产出数据）'
+            : `Renderer 已发送 ${native.acceptedBytes} 字节 PCM，但原生线程尚未写出任何事件缓冲帧（检查设备事件回调与独占驱动）`;
           await restoreSharedAudioOutput();
-          onWasapiStatus?.({ state: 'error', message: 'WASAPI 端点已打开，但未检测到有效 PCM 帧输出；已自动恢复普通音频输出。请检查设备状态后再试。',
+          onWasapiStatus?.({ state: 'error', message: `WASAPI 端点已打开但没有有效输出：${reason}；已自动恢复普通音频输出。`,
             deviceName: native.deviceName, format: native.format, sampleRate: native.sampleRate,
             acceptedBytes: native.acceptedBytes, framesRendered: native.framesRendered, bitPerfect: false });
           return;
@@ -594,7 +617,7 @@ export function MusicPlaybackRuntime({ state, outputDeviceId = 'default', eqBand
     void refreshStatus();
     const timer = window.setInterval(() => void refreshStatus(), 1000);
     return () => { alive = false; window.clearInterval(timer); };
-  }, [exclusiveEnabled, onWasapiStatus, restoreSharedAudioOutput]);
+  }, [exclusiveEnabled, exclusiveSessionId, onWasapiStatus, restoreSharedAudioOutput]);
 
   useEffect(() => {
     if (!sleepTimerEndsAt) return;

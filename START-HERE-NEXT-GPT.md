@@ -1,11 +1,11 @@
 # NexusMonitor — 新接手 GPT 请先看这里
 
-**当前已正式发布版本：2.2.16。** [Windows CI Run #273 全流程成功](https://github.com/xiaobei206/NexusMonitor/actions/runs/48915001286)；[GitHub Release v2.2.16](https://github.com/xiaobei206/NexusMonitor/releases/tag/v2.2.16) 已含 Windows 安装包与 SHA-256 sidecar。实机音频、Turing 串口、GUI/DPI 和多屏验收仍需在目标电脑完成。
+**当前开发版本：2.2.18（WASAPI Exclusive USB 输出修复，Windows CI 验证中）。** 2.2.17 已正式发布；2.2.18 完成 Windows CI 后再创建正式 Release。
 
-- 当前交接：NexusMonitor-2.2.16-HANDOFF-CN.md
-- 当前构建报告：NexusMonitor-2.2.16-BUILD-REPORT.md
-- 当前 Windows 构建与验收命令：NexusMonitor-2.2.16-Windows-验收命令.txt
-- 当前统一构建入口：NexusMonitor-2.2.16-BUILD-RELEASE.cjs
+- 当前交接：NexusMonitor-2.2.18-HANDOFF-CN.md
+- 当前构建报告：NexusMonitor-2.2.18-BUILD-REPORT.md
+- 当前 Windows 构建与验收命令：NexusMonitor-2.2.18-Windows-验收命令.txt
+- 当前统一构建入口：NexusMonitor-2.2.18-BUILD-RELEASE.cjs
 - 唯一跨版本日志：NexusMonitor-DEVELOPMENT-LOG-CN.md
 - 历史 2.2.13 资料仍保留在仓库，不作为当前版本状态依据
 - Release 说明规范：[RELEASE-NOTES-GUIDELINES.md](RELEASE-NOTES-GUIDELINES.md)

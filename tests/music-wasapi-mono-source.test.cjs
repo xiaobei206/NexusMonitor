@@ -30,3 +30,21 @@ test('native PCM output downmixes stereo into mono when needed',()=>{
 test('probe includes format counts and Windows shared mix diagnostics',()=>{
  for(const name of ['testedCandidates','supportedCandidates','mixFormatChannels','mixFormatSampleRate','lastProbeHresult'])assert.ok(source.includes('"'+name+'"'));
 });
+
+
+test('exclusive event-driven WASAPI prefills and writes the complete ping-pong buffer',()=>{
+ const workerStart=source.indexOf('void AudioWorker(');
+ const workerEnd=source.indexOf('\nvoid CloseEngine()',workerStart);
+ assert.ok(workerStart>=0 && workerEnd>workerStart,'AudioWorker body must be present');
+ const worker=source.slice(workerStart,workerEnd);
+ assert.match(source,/HRESULT PrefillExclusiveBuffer\(IAudioRenderClient\* renderClient, UINT32 bufferFrames\)/);
+ assert.match(source,/ReleaseBuffer\(bufferFrames, AUDCLNT_BUFFERFLAGS_SILENT\)/);
+ assert.ok(worker.indexOf('PrefillExclusiveBuffer')>=0 &&
+   worker.indexOf('PrefillExclusiveBuffer')<worker.indexOf('audioClient->Start()'),
+   'the first exclusive render buffer must be prefilled before Start');
+ assert.match(worker,/audioClient->Reset\(\)/);
+ assert.match(worker,/const UINT32 framesToWrite = bufferFrames/);
+ assert.doesNotMatch(worker,/audioClient->GetCurrentPadding/);
+ assert.match(worker,/hr = renderClient->ReleaseBuffer\(framesToWrite, 0\)/);
+ assert.match(source,/REFERENCE_TIME period = defaultPeriod > 0 \? defaultPeriod : minimumPeriod/);
+});

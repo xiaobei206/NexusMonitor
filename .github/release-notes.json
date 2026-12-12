@@ -210,5 +210,17 @@
     "validation": "PR Windows CI Run #284 passed: synchronized version contract; main-process and Node regression tests; Renderer TypeScript and Vite production build; native WASAPI addon; verified PawnIO MCHBAR resource; .NET HardwareService Release build; and Hardware/Storage tests. Main-branch CI Run #285 also passed all code/build/test stages, generated the Windows NSIS installer (160,073,377 bytes; SHA-256 7d4895f2a227b7a1c65da09b46684c2b41237e791cb3546e0f4b19a1a0bf9393), and published GitHub Release v2.2.17. A follow-up run will validate the repaired release-description synchronization after this note is added.",
     "caveat": "Hosted CI cannot exercise native resizing on the user's physical Windows desktop. After installing, verify resizing from all four edges/corners, use the right-click “允许调整窗口大小” checkbox to lock the chosen size, and confirm the “未来 3 天” forecast remains visible (scroll inside the vertical HUD on a short work area). The installer is unsigned because no code-signing certificate is configured.",
     "previousTag": "v2.2.16"
+  },
+  "v2.2.18": {
+    "summary": "Fixes WASAPI Exclusive playback on USB audio endpoints by decoupling the Web Audio processing clock from the exclusive device and repairing the native event-driven buffer lifecycle.",
+    "highlights": [
+      "Before opening WASAPI Exclusive on the selected endpoint, moves the existing AudioContext output to Chromium's hardware-free AudioSinkOptions `{ type: 'none' }`, preserving the AudioWorklet processing clock while releasing shared-mode ownership of the same device.",
+      "Adds a React exclusive-session state so async endpoint-open completion starts playback-state synchronization and the native PCM watchdog; timeout diagnostics distinguish missing Renderer PCM from a native event/render-thread stall.",
+      "Implements the exclusive event-driven ping-pong contract: prefill the first complete render buffer before Start, Reset after Stop before resume, and request/write a full buffer on each event instead of calculating partial writes from GetCurrentPadding.",
+      "Prefers the endpoint default period over its minimum period, reduces Renderer PCM batch size from 1024 to 512 frames, and handles ReleaseBuffer failures as runtime errors."
+    ],
+    "validation": "Windows CI PR Run #291 passed end to end on commit 9f88895b344b1849f6043c294efd9c61e4ee82cf: all 14 synchronized version checks; Main/Node regression suite; Renderer TypeScript and Vite production build; native WASAPI addon build; verified PawnIO MCHBAR resource; .NET HardwareService Release build; and Hardware/Storage tests. The main-branch release workflow will build the versioned NSIS installer and SHA-256 sidecar after merge. Hosted CI does not establish audible output from the physical P4 endpoint.",
+    "caveat": "Hosted CI cannot verify sound from a physical USB endpoint. On the target Windows PC, test P4 Mono UAC Direct v62 in WASAPI Exclusive and confirm audible playback, acceptedBytes, framesRendered, underruns, and automatic recovery to ordinary shared output. The installer is unsigned because no code-signing certificate is configured.",
+    "previousTag": "v2.2.17"
   }
 }

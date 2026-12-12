@@ -322,7 +322,9 @@ test('native WASAPI backend is built on Windows, packaged outside ASAR, and only
   assert.match(cpp, /IAudioRenderClient/);
   assert.match(cpp, /class ByteRing/);
   assert.match(cpp, /std::atomic<uint64_t> readPosition_/);
-  assert.match(cpp, /GetCurrentPadding/);
+  assert.match(cpp, /HRESULT PrefillExclusiveBuffer/);
+  assert.match(cpp, /const UINT32 framesToWrite = bufferFrames/);
+  assert.doesNotMatch(cpp, /audioClient->GetCurrentPadding/);
   assert.match(cpp, /napi_get_buffer_info/);
   assert.match(buildScript, /node-gyp@13\.1\.0/);
 });
@@ -378,7 +380,7 @@ test('exclusive mode cleanup restores the ordinary output path and serializes au
 test('native WASAPI pause stops the audio client before a later Start call', () => {
   const cpp = read('native/wasapi-output/binding.cpp');
   assert.match(cpp, /if \(!engine->startRequested\.load\(std::memory_order_acquire\)\) \{[\s\S]{0,300}if \(engine->running\.load\(std::memory_order_acquire\)\) \{[\s\S]{0,160}audioClient->Stop\(\)/);
-  assert.match(cpp, /if \(!engine->running\.load\(std::memory_order_acquire\)\) \{[\s\S]{0,120}audioClient->Start\(\)/);
+  assert.match(cpp, /PrefillExclusiveBuffer\(renderClient, bufferFrames\)[\s\S]*?audioClient->Start\(\)/);
   assert.match(cpp, /runtimeError = HresultMessage\("IAudioClient::Stop", hr\)/);
   assert.match(cpp, /engine->ring\.Clear\(\);[\s\S]{0,100}WaitForSingleObject\(engine->controlEvent, 100\)/);
   const player = read('src/renderer/music-player.tsx');
@@ -456,4 +458,27 @@ test('all visible player surfaces share one four-state playback selector', () =>
   assert.match(app, /<MusicPlayerDock state=\{music\.state\} onCommand=\{music\.command\}/);
   assert.match(app, /mode!=='video'&&<div className="usb-output-music">/);
   assert.doesNotMatch(player, /toggle-shuffle|cycle-repeat|state\?\.shuffle|state\?\.repeat/);
+});
+
+
+test('WASAPI exclusive handoff releases the shared endpoint and activates reactive session effects', () => {
+  const player = read('src/renderer/music-player.tsx');
+  const disableEffect = player.indexOf("const disable = async () =>");
+  const openStart = player.indexOf("const open = async () => {", disableEffect);
+  const openEnd = player.indexOf("void open().catch", openStart);
+  assert.ok(disableEffect >= 0 && openStart > disableEffect && openEnd > openStart,
+    'exclusive open effect must keep a discrete async-open lifecycle');
+  const open = player.slice(openStart, openEnd);
+  assert.match(open, /typeof sinkContext\.setSinkId !== 'function'/);
+  assert.match(open, /sinkContext\.setSinkId\(\{ type: 'none' \}\)/);
+  assert.match(open, /isSilentSink\(sinkContext\.sinkId\)/);
+  assert.ok(open.indexOf("sinkContext.setSinkId({ type: 'none' })") < open.indexOf('openMusicWasapi('),
+    'the AudioContext must release the shared endpoint before native exclusive activation');
+  assert.match(open, /setExclusiveSessionId\(value => value \+ 1\)/);
+  assert.match(player, /const \[exclusiveSessionId, setExclusiveSessionId\] = useState\(0\)/);
+  assert.match(player, /\}, \[exclusiveEnabled, exclusiveSessionId, state\?\.isPlaying, onWasapiStatus\]\)/);
+  assert.match(player, /\}, \[exclusiveEnabled, exclusiveSessionId, onWasapiStatus, restoreSharedAudioOutput\]\)/);
+  assert.match(player, /AudioWorklet 尚未向原生 WASAPI 发送 PCM/);
+  const worklet = read('src/renderer/music-pcm-tap.worklet.js');
+  assert.match(worklet, /this\.batchFrames = 512/);
 });

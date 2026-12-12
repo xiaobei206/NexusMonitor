@@ -3,7 +3,7 @@ class NexusMusicPcmTap extends AudioWorkletProcessor {
     super();
     this.exclusive = false;
     this.muteOutput = false;
-    this.batchFrames = 1024;
+    this.batchFrames = 512;
     this.buffer = new Float32Array(this.batchFrames * 2);
     this.offset = 0;
     this.port.onmessage = event => {

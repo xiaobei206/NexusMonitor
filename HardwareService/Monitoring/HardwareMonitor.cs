@@ -191,7 +191,7 @@ public sealed class HardwareMonitor : IDisposable
             var (disks, volumes) = storage.Read(_computer.Hardware);
             RefreshPawnIoStatus(DateTime.UtcNow);
             return new SystemSnapshot(DateTime.Now, Environment.TickCount64 / 1000, cpu, gpus, memory, networks, disks, volumes, fans, sensors,
-                new ServiceInfo(_opened ? "online" : "degraded", "2.2.17", _elevated, _pawnIoInstalled, _pawnIoRunning, gtProbeStatus), storage.GetStatus());
+                new ServiceInfo(_opened ? "online" : "degraded", "2.2.18", _elevated, _pawnIoInstalled, _pawnIoRunning, gtProbeStatus), storage.GetStatus());
         }
     }
 

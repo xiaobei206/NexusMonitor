@@ -1,3 +1,25 @@
+## 2.2.18 — WASAPI Exclusive USB 输出修复（2026-12-12，开发中）
+
+### 用户反馈与根因核对
+- P4 Mono UAC Direct v62 启用 WASAPI Exclusive 后长时间停留在“端点已打开，正在确认 PCM 输出”，扬声器无声；关闭独占后共享模式立即恢复。
+- Renderer 的播放/暂停同步与状态轮询 Effect 在异步 Open 完成前读取 `exclusiveActiveRef.current`，Ref 更新本身不会触发 React 重渲染，因此两个 Effect 可能永不启动。
+- 共享 Web Audio AudioContext 原先绑定在目标声卡上，Native WASAPI 又对同一端点申请 Exclusive；共享流被抢占时，AudioWorklet 的处理时钟可能同时停摆。
+- native Exclusive event-driven Worker 缺少 Start 前首块缓冲预填，并使用 GetCurrentPadding 请求部分帧；该方式不符合独占事件驱动的整块缓冲周期。
+
+### 已实施修复
+- WASAPI Open 前把现有 AudioContext 切换至 Chromium 无硬件输出 sink `{ type: 'none' }`，让 Web Audio / AudioWorklet 继续运行但释放共享设备；API 不支持或无法确认切换时拒绝继续独占并恢复普通输出。
+- 新增 `exclusiveSessionId` React state；异步 Open 成功时递增，播放/暂停同步和状态 watchdog 以 session 为依赖，确保 Ref 写入后两个 Effect 真正启动。
+- Watchdog 超时提示区分“Renderer 未向 Native 发送 PCM”与“已发送 PCM 但 Native 未写出事件缓冲帧”，并保留自动恢复共享输出。
+- native Worker 在每次 Start 前预填一整块静音缓冲，Stop 后 Reset 并清理旧 PCM；每个 event 写完整 bufferFrames，不再根据 GetCurrentPadding 缩减缓冲；补充 ReleaseBuffer 错误处理。
+- 独占设备优先使用 defaultPeriod；AudioWorklet PCM 批次由 1024 帧缩小至 512 帧，降低 USB 小周期设备的批量送数延迟。
+- 为 silent-sink handoff、session effect 与 native event-driven buffer contract 新增源码回归测试；版本契约统一到 2.2.18。
+
+### 验收边界
+- 必须通过 Main/Node、Renderer TypeScript/Vite、native WASAPI、PawnIO、.NET HardwareService、Hardware/Storage 全部 Windows CI 门禁。
+- CI 无法验证目标机真实声音；安装后需在 P4 Mono UAC Direct v62 上验证 Exclusive 音量输出、acceptedBytes、framesRendered、underruns，以及故障时恢复普通共享输出。
+
+---
+
 ## 2.2.16 — 全仓库审计修复与正式发布（2026-12-12，Windows CI Run #273 success）
 
 ### 目标与范围

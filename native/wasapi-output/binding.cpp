@@ -215,6 +215,17 @@ HRESULT InitializeExclusiveStream(IAudioClient* client, uint32_t sampleRate,
   return result;
 }
 
+// Microsoft requires the first render buffer to contain data before Start() on
+// an exclusive event-driven stream. Silence is a valid prefill while the
+// renderer's first complete PCM batch is still travelling over IPC.
+HRESULT PrefillExclusiveBuffer(IAudioRenderClient* renderClient, UINT32 bufferFrames) {
+  BYTE* output = nullptr;
+  HRESULT hr = renderClient->GetBuffer(bufferFrames, &output);
+  if (FAILED(hr)) return hr;
+  if (output == nullptr) return E_POINTER;
+  return renderClient->ReleaseBuffer(bufferFrames, AUDCLNT_BUFFERFLAGS_SILENT);
+}
+
 napi_value JsString(napi_env env, const std::string& value) {
   napi_value result;
   napi_create_string_utf8(env, value.c_str(), value.size(), &result);
@@ -407,7 +418,10 @@ void AudioWorker(Engine* engine) {
     Release(audioClient); Release(device); Release(enumerator);
     return;
   }
-  REFERENCE_TIME period = minimumPeriod > 0 ? minimumPeriod : defaultPeriod;
+  // The renderer sends PCM in small batches. Prefer the endpoint's default
+  // period over an aggressive 1–3 ms minimum period to leave room for IPC and
+  // AudioWorklet scheduling jitter on USB Audio Class devices.
+  REFERENCE_TIME period = defaultPeriod > 0 ? defaultPeriod : minimumPeriod;
   if (period <= 0) period = 100000;
   // WASAPI event-driven exclusive streams require buffer duration and
   // periodicity to match. If the endpoint needs alignment, the retry below
@@ -479,14 +493,29 @@ void AudioWorker(Engine* engine) {
           engine->running.store(false, std::memory_order_release);
           break;
         }
+        hr = audioClient->Reset();
+        if (FAILED(hr)) {
+          std::lock_guard<std::mutex> lock(engine->mutex);
+          engine->runtimeError = HresultMessage("IAudioClient::Reset", hr);
+          engine->running.store(false, std::memory_order_release);
+          break;
+        }
         engine->running.store(false, std::memory_order_release);
-        // Discard pre-pause PCM so resume starts at the renderer's current position.
+        // Reset the ping-pong buffer and discard pre-pause PCM so resume starts
+        // at the renderer's current position with a freshly prefilled first block.
         engine->ring.Clear();
       }
       WaitForSingleObject(engine->controlEvent, 100);
       continue;
     }
     if (!engine->running.load(std::memory_order_acquire)) {
+      hr = PrefillExclusiveBuffer(renderClient, bufferFrames);
+      if (FAILED(hr)) {
+        std::lock_guard<std::mutex> lock(engine->mutex);
+        engine->runtimeError = HresultMessage("Prefill exclusive render buffer", hr);
+        engine->startRequested.store(false, std::memory_order_release);
+        break;
+      }
       hr = audioClient->Start();
       if (FAILED(hr)) {
         std::lock_guard<std::mutex> lock(engine->mutex);
@@ -504,16 +533,11 @@ void AudioWorker(Engine* engine) {
     if (engine->closing.load(std::memory_order_acquire) ||
         !engine->startRequested.load(std::memory_order_acquire)) continue;
 
-    UINT32 paddingFrames = 0;
-    hr = audioClient->GetCurrentPadding(&paddingFrames);
-    if (FAILED(hr)) {
-      std::lock_guard<std::mutex> lock(engine->mutex);
-      engine->runtimeError = HresultMessage("GetCurrentPadding", hr);
-      engine->startRequested.store(false, std::memory_order_release);
-      continue;
-    }
-    if (paddingFrames >= bufferFrames) continue;
-    const UINT32 framesToWrite = bufferFrames - paddingFrames;
+    // Exclusive event-driven WASAPI is a two-buffer ping-pong contract: every
+    // event grants one complete buffer. GetCurrentPadding() is neither needed nor
+    // valid for sizing these packets; requesting a partial buffer can fail with
+    // AUDCLNT_E_BUFFER_SIZE_ERROR or leave the driver permanently idle.
+    const UINT32 framesToWrite = bufferFrames;
     BYTE* output = nullptr;
     hr = renderClient->GetBuffer(framesToWrite, &output);
     if (FAILED(hr) || output == nullptr) {
@@ -530,7 +554,13 @@ void AudioWorker(Engine* engine) {
         engine->underruns.fetch_add(1, std::memory_order_relaxed);
       }
     }
-    renderClient->ReleaseBuffer(framesToWrite, 0);
+    hr = renderClient->ReleaseBuffer(framesToWrite, 0);
+    if (FAILED(hr)) {
+      std::lock_guard<std::mutex> lock(engine->mutex);
+      engine->runtimeError = HresultMessage("IAudioRenderClient::ReleaseBuffer", hr);
+      engine->startRequested.store(false, std::memory_order_release);
+      continue;
+    }
     engine->framesRendered.fetch_add(framesToWrite, std::memory_order_relaxed);
   }
 
