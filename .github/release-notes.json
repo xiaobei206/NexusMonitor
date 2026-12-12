@@ -7,7 +7,7 @@
       "Serializes WASAPI ring-buffer access, corrects aligned duration rounding and stopped-write handling; fixes HUD edge-hide persistence, stale settings overwrites, renderer side effects and music playback retries.",
       "Repairs ID3/WAV/MP4 metadata bounds, 2020 Spring Festival schedule data, calendar parser edge cases, lyric/theme styling, missing AppSettings fields and portable native-addon build coverage."
     ],
-    "validation": "Pending: branch CI and regression checks have not yet been verified. This entry does not indicate that a 2.2.16 release has been published.",
+    "validation": "Windows CI is required to pass version consistency, main-process regression, renderer production build, native WASAPI build, .NET HardwareService build and hardware/storage tests before the automated release is published.",
     "caveat": "Review on target Windows hardware is still required for WASAPI exclusive output, Turing serial behavior, multi-monitor HUD resizing and the native addon build.",
     "previousTag": "v2.2.15"
   },

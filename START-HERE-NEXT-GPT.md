@@ -1,11 +1,11 @@
 # NexusMonitor — 新接手 GPT 请先看这里
 
-**已发布基线：2.2.15（GitHub main）；审计修复分支：`fix/audit-2.2.16`（尚未发布，CI 待验证）。** 当前行为以所检出的源码、版本号、测试和 Actions 实际结果为准；下方 2.2.13 链接仅保留为历史交接材料。Windows CI / Release 状态以 GitHub Actions 实际结果为准。
+**当前源码版本：2.2.16。** 版本是否已发布，以对应 GitHub Actions 结果及 GitHub Release 为准；下方 2.2.13 文件仅作历史交接材料，不应被当作当前版本说明。Windows CI / Release 状态以 GitHub Actions 实际结果为准.
 
-- 当前交接：NexusMonitor-2.2.13-HANDOFF-CN.md
-- 当前构建报告：NexusMonitor-2.2.13-BUILD-REPORT.md
-- Windows 验收命令：NexusMonitor-2.2.13-Windows-验收命令.txt
-- 统一构建入口：NexusMonitor-2.2.13-BUILD-RELEASE.cjs
+- 历史交接（2.2.13）：NexusMonitor-2.2.13-HANDOFF-CN.md
+- 历史构建报告（2.2.13）：NexusMonitor-2.2.13-BUILD-REPORT.md
+- 历史 Windows 验收命令：NexusMonitor-2.2.13-Windows-验收命令.txt
+- 历史统一构建入口（2.2.13）：NexusMonitor-2.2.13-BUILD-RELEASE.cjs
 - 唯一跨版本日志：NexusMonitor-DEVELOPMENT-LOG-CN.md
 - Release 说明规范：[RELEASE-NOTES-GUIDELINES.md](RELEASE-NOTES-GUIDELINES.md)
 - 全部版本的英文 Release 文案源：.github/release-notes.json
