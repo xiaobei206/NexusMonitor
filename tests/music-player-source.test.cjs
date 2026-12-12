@@ -469,10 +469,10 @@ test('WASAPI exclusive handoff releases the shared endpoint and activates reacti
   assert.ok(disableEffect >= 0 && openStart > disableEffect && openEnd > openStart,
     'exclusive open effect must keep a discrete async-open lifecycle');
   const open = player.slice(openStart, openEnd);
-  assert.match(open, /typeof context\.setSinkId !== 'function'/);
-  assert.match(open, /context\.setSinkId\(\{ type: 'none' \}\)/);
-  assert.match(open, /silentSink\.type !== 'none'/);
-  assert.ok(open.indexOf("context.setSinkId({ type: 'none' })") < open.indexOf('openMusicWasapi('),
+  assert.match(open, /typeof sinkContext\.setSinkId !== 'function'/);
+  assert.match(open, /sinkContext\.setSinkId\(\{ type: 'none' \}\)/);
+  assert.match(open, /isSilentSink\(sinkContext\.sinkId\)/);
+  assert.ok(open.indexOf("sinkContext.setSinkId({ type: 'none' })") < open.indexOf('openMusicWasapi('),
     'the AudioContext must release the shared endpoint before native exclusive activation');
   assert.match(open, /setExclusiveSessionId\(value => value \+ 1\)/);
   assert.match(player, /const \[exclusiveSessionId, setExclusiveSessionId\] = useState\(0\)/);
