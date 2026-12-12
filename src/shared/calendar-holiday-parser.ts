@@ -60,7 +60,7 @@ export function validateHolidaySchedule(value: unknown, expectedYear?: number): 
       if (typeof entry !== 'string' || !validDate(entry)) { errors.push(`${name} 存在无效日期：${String(entry)}`); continue; }
       if (seen.has(entry)) errors.push(`${name} 存在重复日期：${entry}`);
       seen.add(entry);
-      if (name === 'restDays' && item.year && Number(entry.slice(0, 4)) !== item.year && Math.abs(Number(entry.slice(0, 4)) - item.year) > 1) {
+      if (item.year && Math.abs(Number(entry.slice(0, 4)) - item.year) > 1) {
         errors.push(`放假日期超出目标年份范围：${entry}`);
       }
     }
@@ -117,6 +117,11 @@ export function parseHolidayNotice(
   const makeUpWorkDays = new Set<string>();
   const rangePattern = /((?:(\d{4})年)?(\d{1,2})月(\d{1,2})日)(?:\s*[（(][^）)]*[）)])?\s*(?:至|到|—|–|-)\s*((?:(\d{4})年)?(?:(\d{1,2})月)?(\d{1,2})日)/g;
   const datePattern = /(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日/g;
+  const readClauseTail = (textSegment: string, offset: number) => {
+    const slice = textSegment.slice(offset, offset + 48);
+    const stop = slice.search(/[。；;]/);
+    return stop >= 0 ? slice.slice(0, stop) : slice;
+  };
 
   for (let index = 0; index < headings.length; index++) {
     const heading = headings[index];
@@ -128,13 +133,13 @@ export function parseHolidayNotice(
     rangePattern.lastIndex = 0;
     let rangeMatch: RegExpExecArray | null;
     while ((rangeMatch = rangePattern.exec(section))) {
-      const after = section.slice(rangeMatch.index + rangeMatch[0].length, rangeMatch.index + rangeMatch[0].length + 24);
+      const after = readClauseTail(section, rangeMatch.index + rangeMatch[0].length);
       if (!/放假|补休/.test(after)) continue;
       const startYear = rangeMatch[2] ? Number(rangeMatch[2]) : year;
       const startMonth = Number(rangeMatch[3]);
       const startDay = Number(rangeMatch[4]);
-      const endYear = rangeMatch[6] ? Number(rangeMatch[6]) : startYear;
       const endMonth = rangeMatch[7] ? Number(rangeMatch[7]) : startMonth;
+      const endYear = rangeMatch[6] ? Number(rangeMatch[6]) : (endMonth < startMonth ? startYear + 1 : startYear);
       const endDay = Number(rangeMatch[8]);
       const start = dateKey(startYear, startMonth, startDay);
       const end = dateKey(endYear, endMonth, endDay);
@@ -147,7 +152,7 @@ export function parseHolidayNotice(
     let dateMatch: RegExpExecArray | null;
     while ((dateMatch = datePattern.exec(section))) {
       if (covered.some(([start, end]) => dateMatch!.index >= start && dateMatch!.index < end)) continue;
-      const after = section.slice(dateMatch.index + dateMatch[0].length, dateMatch.index + dateMatch[0].length + 24);
+      const after = readClauseTail(section, dateMatch.index + dateMatch[0].length);
       if (!/放假|补休/.test(after)) continue;
       const parsed = parseDateParts(dateMatch, year);
       if (parsed) restDays.add(parsed.key);
@@ -228,10 +233,16 @@ export function extractScheduleJson(raw: string, expectedYear: number): HolidayS
   return null;
 }
 
+function safeCodePoint(code: number): string {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+    ? String.fromCodePoint(code)
+    : '';
+}
+
 function decodeEntities(value: string): string {
   return value
     .replace(/&quot;/gi, '"').replace(/&#34;/g, '"').replace(/&#39;|&apos;/gi, "'")
     .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
-    .replace(/&#x([0-9a-f]+);/gi, (_all, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_all, num: string) => String.fromCharCode(Number(num)));
+    .replace(/&#x([0-9a-f]+);/gi, (_all, hex: string) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_all, num: string) => safeCodePoint(Number(num)));
 }

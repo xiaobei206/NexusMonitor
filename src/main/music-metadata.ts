@@ -101,7 +101,9 @@ function parseId3v2(fd: number, fileSize: number, target: ParsedMusicMetadata) {
   const tagSize = SYNCSAFE(header, 6);
   if (tagSize <= 0 || tagSize > MAX_TAG_BYTES) return 10;
   const body = readAt(fd, fileSize, 10, tagSize);
-  let pos = (header[5] & 0x40) && body.length >= 4 ? Math.min(body.length, body.readUInt32BE(0) + 4) : 0;
+  let pos = (header[5] & 0x40) && body.length >= 4
+    ? Math.min(body.length, version === 4 ? SYNCSAFE(body, 0) : body.readUInt32BE(0) + 4)
+    : 0;
   while (pos + (version === 2 ? 6 : 10) <= body.length) {
     const headerSize = version === 2 ? 6 : 10;
     const frameId = body.toString('ascii', pos, pos + (version === 2 ? 3 : 4));
@@ -139,6 +141,7 @@ function parseId3v2(fd: number, fileSize: number, target: ParsedMusicMetadata) {
         cursor += 3;
       } else {
         const mimeEnd = frame.indexOf(0, cursor);
+        if (mimeEnd < 0) continue;
         if (mimeEnd > cursor) mimeType = frame.toString('latin1', cursor, mimeEnd);
         cursor = mimeEnd + 1;
       }
@@ -254,6 +257,9 @@ function parseWav(buffer: Buffer, target: ParsedMusicMetadata) {
     const id = buffer.toString('ascii', pos, pos + 4);
     const size = buffer.readUInt32LE(pos + 4);
     const start = pos + 8;
+    // A large data chunk may extend beyond the metadata read buffer, but its
+    // declared length is still enough to calculate duration.
+    if (id === 'data' && byteRate > 0 && size > 0) target.durationSeconds ||= size / byteRate;
     if (size > buffer.length - start) break;
     if (id === 'fmt ' && size >= 16) {
       const channels = buffer.readUInt16LE(start + 2);
@@ -261,8 +267,6 @@ function parseWav(buffer: Buffer, target: ParsedMusicMetadata) {
       target.sampleRateHz ||= buffer.readUInt32LE(start + 4);
       byteRate = buffer.readUInt32LE(start + 8);
       target.bitDepth ||= buffer.readUInt16LE(start + 14);
-    } else if (id === 'data' && byteRate > 0) {
-      target.durationSeconds ||= size / byteRate;
     } else if (id === 'LIST' && size >= 4 && buffer.toString('ascii', start, start + 4) === 'INFO') {
       let item = start + 4;
       while (item + 8 <= start + size) {
@@ -299,7 +303,7 @@ function parseMp4Atoms(buffer: Buffer, target: ParsedMusicMetadata) {
     const index = buffer.indexOf(needle);
     if (index < 0) continue;
     const dataAt = buffer.indexOf('data', index + needle.length, 'ascii');
-    if (dataAt < 0 || dataAt + 8 >= buffer.length) continue;
+    if (dataAt < 4 || dataAt - index > 64 || dataAt + 8 >= buffer.length) continue;
     const atomSize = buffer.readUInt32BE(dataAt - 4);
     const start = dataAt + 8;
     const end = Math.min(buffer.length, dataAt - 4 + atomSize);
@@ -315,7 +319,7 @@ function parseMp4Atoms(buffer: Buffer, target: ParsedMusicMetadata) {
   const covr = buffer.indexOf('covr');
   if (covr >= 0 && !target.artwork) {
     const dataAt = buffer.indexOf('data', covr + 4, 'ascii');
-    if (dataAt >= 0 && dataAt + 8 < buffer.length) {
+    if (dataAt >= 4 && dataAt - covr <= 64 && dataAt + 8 < buffer.length) {
       const atomSize = buffer.readUInt32BE(dataAt - 4);
       const start = dataAt + 8;
       const end = Math.min(buffer.length, dataAt - 4 + atomSize);

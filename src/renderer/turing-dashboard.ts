@@ -348,7 +348,7 @@ function drawLandscape(ctx: CanvasRenderingContext2D, data: TuringDashboardData,
   }
   ctx.fillStyle = p.muted; ctx.font = '8px "Microsoft YaHei UI", Arial, sans-serif';
   const fetched = data.weather?.fetchedAt ? new Date(data.weather.fetchedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '--:--';
-  ctx.fillText(`更新 ${fetched} · Weather by Open-Meteo`, rightX + 9, 296);
+  fitText(ctx, `更新 ${fetched} · ${data.weather?.source ?? 'Open-Meteo'}`, rightX + 9, 296, rightW - 18);
   ctx.restore();
 }
 

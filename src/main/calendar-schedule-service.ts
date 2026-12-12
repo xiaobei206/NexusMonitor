@@ -26,6 +26,10 @@ const CACHE_REFRESH_MS = 45 * 24 * 60 * 60 * 1000;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36 NexusMonitor/2.2.11';
 
 function decodeHtml(value: string): string {
+  const safeCodePoint = (code: number) =>
+    Number.isInteger(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+      ? String.fromCodePoint(code)
+      : '';
   return String(value ?? '')
     .replace(/&nbsp;|&#160;/gi, ' ')
     .replace(/&quot;|&#34;/gi, '"')
@@ -33,8 +37,8 @@ function decodeHtml(value: string): string {
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&#x([0-9a-f]+);/gi, (_all, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_all, num: string) => String.fromCharCode(Number(num)));
+    .replace(/&#x([0-9a-f]+);/gi, (_all, hex: string) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_all, num: string) => safeCodePoint(Number(num)));
 }
 
 function htmlToText(html: string): string {
